@@ -1,0 +1,28 @@
+{
+  "window_title_keyword": "雀魂,Mahjong Soul,Majsoul",
+  "monitor_index": 1,
+  "fps": 6,
+  "debounce_frames": 2,
+  "match_threshold": 0.85,
+  "nms_iou_threshold": 0.35,
+  "rois": {
+    "hand": [
+      0.1604,
+      0.8315,
+      0.6308,
+      0.1685
+    ],
+    "dora": [
+      0.08,
+      0.095,
+      0.145,
+      0.115
+    ],
+    "river_self": [
+      0.405,
+      0.505,
+      0.175,
+      0.21
+    ]
+  }
+}

@@ -1,0 +1,8 @@
+# 核心依赖（与 NumPy 2.x 兼容，不冲突 airtest 旧版 cv2）
+mss>=9.0.1
+Pillow>=10.3.0
+numpy>=1.26.0
+
+# 可选依赖（仅在使用 PySide6 悬浮窗 main.py --live 或 OpenCV 模板工具时需要）
+# opencv-python>=4.10.0
+# PySide6>=6.7.0

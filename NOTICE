@@ -1,0 +1,27 @@
+# Third-Party Assets & Non-Affiliation Notice
+
+## 1. Scope of the MIT License
+The MIT License in `LICENSE` applies ONLY to the original source code,
+scripts, HTML/CSS/JavaScript dashboard, configuration templates, tests, and
+documentation created for this repository.
+
+## 2. Game Assets & Template Images
+Any cropped mahjong tile face images (`assets/templates/*.png`) and UI action
+button crops (`assets/buttons/*.png`) derived from *Mahjong Soul (雀魂)* are
+NOT original works of this project and are NOT licensed under the MIT License.
+All game artwork, UI elements, names, and trademarks belong to their respective
+copyright holders (Catfood Studio / Yostar / etc.).
+
+If you fork or publish this project and want a strictly asset-free repository,
+remove `assets/templates/*.png` and `assets/buttons/*.png` and uncomment the
+corresponding rules in `.gitignore`. Users can regenerate templates locally
+from their own screen via the built-in capture panel in `start_monitor.bat`.
+
+## 3. Fair-Use / Read-Only Compliance Statement
+This tool is a read-only screen-capture learning and analysis assistant. It:
+- Does NOT read or modify game process memory.
+- Does NOT intercept, decrypt, or forge network packets.
+- Does NOT automate mouse clicks, keyboard inputs, or gameplay decisions.
+
+Please verify and respect the Terms of Service of any game client or platform
+before using screen-analysis software in live matches.

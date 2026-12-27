@@ -1,0 +1,1624 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>立直麻将 · 实时辅助与学习工作台</title>
+<style>
+  :root {
+    --bg: #080d1a; --card: #11182c; --card2: #0c1222; --border: #223052;
+    --accent: #38bdf8; --ok: #34d399; --warn: #fbbf24; --err: #f87171;
+    --purple: #a78bfa; --text: #f1f5f9; --muted: #94a3b8;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: var(--bg); color: var(--text);
+    font-family: "Microsoft YaHei", "Segoe UI", sans-serif;
+    padding: 10px 12px 24px; line-height: 1.42; font-size: 13px;
+  }
+  .shell { max-width: 1320px; margin: 0 auto; }
+  .header {
+    display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;
+    margin-bottom: 10px; padding-bottom: 8px; border-bottom: 1px solid var(--border);
+  }
+  .title { font-size: 16px; font-weight: 800; letter-spacing: 0.2px; }
+  .win-sub { font-size: 11px; color: var(--muted); margin-top: 2px; }
+  .hdr-right { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .badge {
+    display: inline-flex; align-items: center; gap: 6px; font-size: 11px;
+    padding: 3px 10px; border-radius: 999px; white-space: nowrap;
+    background: rgba(52,211,153,0.14); color: var(--ok);
+    border: 1px solid rgba(52,211,153,0.35);
+  }
+  .badge.warn { background: rgba(251,191,36,0.14); color: var(--warn); border-color: rgba(251,191,36,0.35); }
+  .badge.err { background: rgba(248,113,113,0.14); color: var(--err); border-color: rgba(248,113,113,0.35); }
+  .badge.review { background: rgba(167,139,250,0.18); color: #ddd6fe; border-color: rgba(167,139,250,0.5); }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+
+  .review-banner {
+    display: none; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+    background: rgba(124,58,237,0.18); border: 1px solid rgba(167,139,250,0.5);
+    border-radius: 10px; padding: 7px 12px; margin-bottom: 10px; font-size: 12px; color: #ede9fe;
+  }
+  .review-banner.show { display: flex; }
+
+  .call-banner {
+    display: none; border: 2px solid var(--ok); border-radius: 12px; padding: 10px 12px;
+    background: linear-gradient(145deg, rgba(6,78,59,0.55) 0%, rgba(15,23,42,0.95) 100%);
+    margin-bottom: 10px;
+  }
+  .call-banner.show { display: block; }
+  .call-banner.skip { border-color: var(--warn); background: linear-gradient(145deg, rgba(120,53,15,0.45) 0%, rgba(15,23,42,0.95) 100%); }
+  .call-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .call-title { font-size: 16px; font-weight: 800; color: var(--ok); }
+  .call-banner.skip .call-title { color: var(--warn); }
+  .call-cand-row { font-size: 11px; padding: 3px 6px; border-radius: 6px; background: rgba(255,255,255,0.04); margin-top: 3px; display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+  .call-cand-row.rec { background: rgba(16,185,129,0.16); border: 1px solid rgba(52,211,153,0.4); }
+  .meld-strip { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; margin-top: 6px; padding-top: 6px; border-top: 1px dashed #223052; font-size: 11px; color: #a7f3d0; }
+  .grid { display: grid; grid-template-columns: 1fr; gap: 10px; align-items: start; }
+  @media (min-width: 960px) {
+    .grid { grid-template-columns: minmax(0, 1.08fr) minmax(0, 1fr); }
+  }
+  .col { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+
+  .card {
+    background: var(--card); border: 1px solid var(--border);
+    border-radius: 12px; padding: 10px 12px; min-width: 0;
+  }
+  .card-title {
+    font-size: 12px; color: var(--muted); font-weight: 700;
+    margin-bottom: 8px; display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;
+  }
+  .hero {
+    background: linear-gradient(145deg, #162447 0%, #0f172d 100%);
+    border: 2px solid var(--accent); border-radius: 14px;
+    padding: 12px 14px; text-align: center;
+  }
+  .hero.tsumo { border-color: var(--ok); background: linear-gradient(145deg, #064e3b 0%, #0f172a 100%); }
+  .hero.warn { border-color: var(--warn); }
+  .hero.furiten { border-color: var(--err); }
+  .hero-label { font-size: 12px; color: var(--accent); font-weight: 600; display: flex; justify-content: center; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .hold-pill { font-size: 10px; padding: 1px 6px; border-radius: 999px; background: rgba(251,191,36,0.2); color: var(--warn); border: 1px solid rgba(251,191,36,0.4); }
+  .hero-tile { font-size: 32px; font-weight: 800; color: var(--ok); margin: 2px 0; line-height: 1.2; }
+  .hero-tile.wait { font-size: 22px; color: var(--accent); }
+  .hero-why { font-size: 12px; color: #e2e8f0; margin-top: 3px; font-weight: 600; }
+  .hero-sub { font-size: 11px; color: var(--muted); margin-top: 2px; }
+  .tag-row { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; margin-top: 6px; }
+  .tag {
+    display: inline-block; font-size: 10px; padding: 1px 7px; border-radius: 999px;
+    background: rgba(56,189,248,0.16); color: var(--accent);
+    border: 1px solid rgba(56,189,248,0.35);
+  }
+  .tag.danger { background: rgba(248,113,113,0.18); color: var(--err); border-color: rgba(248,113,113,0.4); }
+  .tag.good { background: rgba(52,211,153,0.18); color: var(--ok); border-color: rgba(52,211,153,0.4); }
+  .tag.warn { background: rgba(251,191,36,0.18); color: var(--warn); border-color: rgba(251,191,36,0.4); }
+  .tag.purple { background: rgba(167,139,250,0.18); color: #ddd6fe; border-color: rgba(167,139,250,0.45); }
+
+  /* Interactive Riichi Tile Chips */
+  .hand-bar { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+  .tchip {
+    position: relative; display: inline-flex; flex-direction: column; align-items: center; justify-content: center;
+    min-width: 34px; height: 46px; padding: 2px 4px; border-radius: 6px;
+    background: #f8fafc; color: #0f172a; border: 2px solid #cbd5e1;
+    cursor: pointer; user-select: none; font-weight: 800; transition: transform 0.1s, box-shadow 0.1s;
+    box-shadow: 0 2px 0 #64748b;
+  }
+  .tchip:hover { transform: translateY(-2px); box-shadow: 0 4px 0 #475569; }
+  .tchip .tc-num { font-size: 15px; line-height: 1.05; }
+  .tchip .tc-suit { font-size: 9px; line-height: 1; font-weight: 700; opacity: 0.85; }
+  .tchip.suit-m { color: #b91c1c; }
+  .tchip.suit-p { color: #1d4ed8; }
+  .tchip.suit-s { color: #15803d; }
+  .tchip.suit-z { color: #334155; }
+  .tchip.aka { background: #fff1f2; border-color: #f43f5e; color: #be123c; }
+  .tchip.ai-best { border-color: #10b981; box-shadow: 0 0 0 2px rgba(16,185,129,0.5), 0 2px 0 #047857; }
+  .tchip.user-pick { border-color: #a78bfa; box-shadow: 0 0 0 2px rgba(167,139,250,0.65), 0 2px 0 #6d28d9; transform: translateY(-3px); }
+  .tchip .ai-dot {
+    position: absolute; top: -6px; left: 50%; transform: translateX(-50%);
+    font-size: 9px; background: #059669; color: #fff; padding: 0 4px; border-radius: 4px; white-space: nowrap;
+  }
+  .tchip.mini { min-width: 24px; height: 28px; padding: 1px 3px; font-size: 11px; box-shadow: none; border-width: 1px; cursor: default; }
+  .tchip.mini:hover { transform: none; box-shadow: none; }
+  .tchip.mini .tc-num { font-size: 11px; }
+  .tchip.mini .tc-suit { font-size: 8px; }
+
+  .preview-wrap {
+    width: 100%; border-radius: 8px; overflow: hidden;
+    background: #060912; border: 1px solid #1e2a4a; min-height: 44px;
+  }
+  .preview-wrap img { width: 100%; height: auto; display: block; }
+
+  /* Top 5 Advice rows */
+  .adv-row {
+    display: flex; flex-direction: column; gap: 3px;
+    padding: 7px 9px; border-radius: 8px; background: rgba(255,255,255,0.03);
+    border: 1px solid transparent; margin-bottom: 5px; cursor: pointer;
+  }
+  .adv-row:hover { border-color: rgba(56,189,248,0.45); background: rgba(56,189,248,0.06); }
+  .adv-row.top1 { border-color: rgba(52,211,153,0.45); background: rgba(52,211,153,0.07); }
+  .adv-head { display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .adv-main { font-size: 13px; font-weight: 700; display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+  .adv-meta { font-size: 11px; color: var(--muted); }
+  .adv-why { font-size: 11px; color: #cbd5e1; }
+
+  /* Wait Detail Cards */
+  .alert-box {
+    border-radius: 8px; padding: 7px 10px; font-size: 11px; margin-bottom: 7px; font-weight: 600;
+    background: rgba(251,191,36,0.14); border: 1px solid rgba(251,191,36,0.45); color: #fde68a;
+  }
+  .alert-box.danger { background: rgba(248,113,113,0.14); border-color: rgba(248,113,113,0.45); color: #fecaca; }
+  .wait-item {
+    border: 1px solid #243356; border-radius: 9px; padding: 7px 9px; margin-bottom: 6px;
+    background: var(--card2);
+  }
+  .wait-item.kata-bad { border-color: rgba(248,113,113,0.55); background: rgba(127,29,29,0.16); }
+  .wait-item.furiten { border-color: rgba(248,113,113,0.7); }
+  .wait-top { display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .wait-tile-lbl { display: flex; align-items: center; gap: 6px; font-weight: 700; font-size: 13px; }
+  .rem-pill { font-size: 11px; font-weight: 800; padding: 1px 7px; border-radius: 999px; background: rgba(52,211,153,0.18); color: var(--ok); border: 1px solid rgba(52,211,153,0.4); }
+  .rem-pill.low { background: rgba(251,191,36,0.18); color: var(--warn); border-color: rgba(251,191,36,0.4); }
+  .rem-pill.zero { background: rgba(248,113,113,0.18); color: var(--err); border-color: rgba(248,113,113,0.4); }
+  .wait-src { font-size: 10px; color: var(--muted); margin-top: 3px; }
+  .wait-split { font-size: 11px; color: #93c5fd; font-family: Consolas, monospace; margin-top: 2px; }
+  .wait-scores { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 4px; font-size: 11px; }
+  .sc-chip { background: rgba(255,255,255,0.04); border: 1px solid #223052; border-radius: 6px; padding: 2px 6px; }
+  .sc-chip.bad { color: var(--err); border-color: rgba(248,113,113,0.4); }
+  .sc-chip.ok { color: var(--ok); border-color: rgba(52,211,153,0.35); }
+
+  /* Yaku Directions */
+  .yd-list { display: flex; flex-direction: column; gap: 6px; }
+  .yd-row { background: var(--card2); border: 1px solid #1e2a4a; border-radius: 8px; padding: 6px 9px; }
+  .yd-row.ready { border-color: rgba(52,211,153,0.45); }
+  .yd-row.near { border-color: rgba(56,189,248,0.45); }
+  .yd-head { display: flex; justify-content: space-between; align-items: center; gap: 6px; font-size: 12px; }
+  .yd-name { font-weight: 700; display: flex; align-items: center; gap: 5px; }
+  .yd-bar { height: 5px; background: #1e293b; border-radius: 999px; overflow: hidden; margin: 4px 0; }
+  .yd-fill { height: 100%; border-radius: 999px; background: var(--accent); transition: width 0.25s; }
+  .yd-row.ready .yd-fill { background: var(--ok); }
+  .yd-row.near .yd-fill { background: #38bdf8; }
+  .yd-hint { font-size: 11px; color: var(--muted); }
+  .yd-chips { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 3px; font-size: 10px; }
+
+  /* 34-Tile Remaining Matrix */
+  .mat-suit { display: grid; grid-template-columns: 20px repeat(9, minmax(0, 1fr)); gap: 3px; margin-bottom: 4px; align-items: center; }
+  .mat-suit.honors { grid-template-columns: 20px repeat(7, minmax(0, 1fr)) repeat(2, minmax(0, 1fr)); }
+  .mat-lbl { font-size: 11px; color: var(--muted); font-weight: 700; text-align: center; }
+  .mcell {
+    position: relative; background: #0a1020; border: 1px solid #1e2b4d; border-radius: 6px;
+    padding: 3px 1px; text-align: center; cursor: pointer; user-select: none; min-width: 0;
+  }
+  .mcell:hover { border-color: var(--accent); }
+  .mcell .mc-c { font-size: 9px; color: #cbd5e1; line-height: 1.1; }
+  .mcell .mc-r { font-size: 13px; font-weight: 800; line-height: 1.15; }
+  .mcell.r4 .mc-r { color: #f8fafc; }
+  .mcell.r3 .mc-r, .mcell.r2 .mc-r { color: #93c5fd; }
+  .mcell.r1 .mc-r { color: var(--warn); }
+  .mcell.r0 { background: #1a0f14; border-color: rgba(248,113,113,0.35); }
+  .mcell.r0 .mc-r { color: var(--err); text-decoration: line-through; }
+  .mcell.in-hand { background: rgba(30,64,175,0.28); }
+  .mcell.is-wait { border: 2px solid #34d399; box-shadow: inset 0 0 6px rgba(52,211,153,0.35); }
+  .mcell.is-ukeire { border-color: #38bdf8; }
+  .mcell.is-dora { border-top: 3px solid #fbbf24; }
+  .mcell .f-dot { position: absolute; top: 2px; right: 2px; width: 6px; height: 6px; border-radius: 50%; background: #ef4444; }
+  .mat-detail {
+    display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-wrap: wrap;
+    background: var(--card2); border: 1px solid #1e2a4a; border-radius: 7px; padding: 5px 8px;
+    font-size: 11px; margin-top: 5px; color: #cbd5e1;
+  }
+  .river-dump { font-size: 10px; color: var(--muted); margin-top: 5px; line-height: 1.5; }
+  .legend-row { display: flex; flex-wrap: wrap; gap: 8px; font-size: 10px; color: var(--muted); margin-top: 4px; }
+
+  /* Tabs */
+  .tabs { display: flex; gap: 4px; flex-wrap: wrap; margin-bottom: 8px; border-bottom: 1px solid var(--border); padding-bottom: 6px; }
+  .tab-btn {
+    background: var(--card2); color: var(--muted); border: 1px solid var(--border);
+    border-radius: 8px; padding: 5px 10px; font-size: 12px; font-weight: 700; cursor: pointer;
+  }
+  .tab-btn:hover { color: var(--text); border-color: var(--accent); }
+  .tab-btn.active { background: #1e3a8a; color: #fff; border-color: var(--accent); }
+  .tab-pane { display: none; }
+  .tab-pane.active { display: block; }
+
+  /* Compare Box */
+  .cmp-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 7px 0; }
+  .cmp-side { background: var(--card2); border: 1px solid #23335a; border-radius: 8px; padding: 8px; }
+  .cmp-side.ai { border-color: rgba(52,211,153,0.5); }
+  .cmp-side.me { border-color: rgba(167,139,250,0.5); }
+  .cmp-head { font-size: 11px; color: var(--muted); font-weight: 700; margin-bottom: 3px; }
+  .cmp-tile { font-size: 18px; font-weight: 800; }
+  .bullet-list { padding-left: 16px; font-size: 12px; color: #e2e8f0; margin-top: 6px; }
+  .bullet-list li { margin-bottom: 4px; }
+
+  /* Learning tables */
+  .tbl-wrap { overflow-x: auto; margin-top: 6px; }
+  table { width: 100%; border-collapse: collapse; font-size: 11px; }
+  th, td { border: 1px solid #223052; padding: 4px 5px; text-align: left; }
+  th { background: #0d152a; color: var(--accent); font-weight: 700; white-space: nowrap; }
+  tr.hl { background: rgba(52,211,153,0.12); }
+  .mistake-card { background: var(--card2); border-left: 3px solid var(--warn); border-radius: 6px; padding: 6px 8px; margin-bottom: 5px; font-size: 11px; }
+  .note-row { background: var(--card2); border: 1px solid #223052; border-radius: 7px; padding: 6px 8px; margin-top: 5px; font-size: 11px; display: flex; justify-content: space-between; gap: 6px; }
+
+  /* Forms & Buttons */
+  .btn-row { display: flex; gap: 6px; margin-top: 6px; flex-wrap: wrap; align-items: center; }
+  button {
+    background: #2563eb; color: #fff; border: none; border-radius: 7px;
+    padding: 5px 10px; font-size: 12px; font-weight: 600; cursor: pointer;
+  }
+  button:hover { background: #1d4ed8; }
+  .btn-ok { background: #059669; }
+  .btn-ok:hover { background: #047857; }
+  .btn-sec { background: #334155; }
+  .btn-sec:hover { background: #475569; }
+  .btn-purple { background: #6d28d9; }
+  .btn-purple:hover { background: #5b21b6; }
+  .btn-sm { padding: 3px 7px; font-size: 11px; }
+  input[type=text], select {
+    background: #0b1224; border: 1px solid #334155; color: #fff;
+    border-radius: 6px; padding: 5px 7px; font-size: 12px;
+  }
+  .ctx-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; margin-bottom: 6px; }
+  .ctx-field { display: flex; flex-direction: column; gap: 2px; font-size: 11px; color: var(--muted); }
+  .hint { font-size: 11px; color: var(--muted); margin-top: 5px; }
+  .msg { font-size: 11px; color: var(--ok); }
+  .hist-item {
+    display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-wrap: wrap;
+    background: var(--card2); border: 1px solid #1e2a4a; border-radius: 7px; padding: 5px 8px;
+    margin-bottom: 4px; cursor: pointer; font-size: 11px;
+  }
+  .hist-item:hover { border-color: var(--accent); background: rgba(56,189,248,0.06); }
+  .slider-row { display: grid; grid-template-columns: 38px 1fr 44px; align-items: center; gap: 6px; font-size: 11px; color: var(--muted); margin-top: 4px; }
+  .slider-row input[type=range] { width: 100%; }
+  .slot-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; margin-top: 8px; }
+  .slot-item { background: #0b1224; border: 1px solid #26355d; border-radius: 6px; padding: 3px; text-align: center; }
+  .slot-item.unknown { border-color: rgba(251,191,36,0.75); }
+  .slot-item.hidden { display: none; }
+  .slot-item img { width: 100%; height: 42px; object-fit: contain; display: block; margin-bottom: 2px; }
+  .slot-meta { font-size: 9px; color: var(--muted); margin-bottom: 2px; white-space: nowrap; overflow: hidden; }
+  .slot-meta.low { color: var(--warn); }
+  .slot-item input { width: 100%; background: #141c33; border: 1px solid #334155; color: #fff; border-radius: 4px; padding: 2px; font-size: 11px; text-align: center; }
+  .tmpl-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; margin-top: 6px; }
+  .tmpl-cell { position: relative; background: #0b1224; border: 1px solid #1e2a4a; border-radius: 6px; padding: 3px; text-align: center; font-size: 10px; color: var(--muted); }
+  .tmpl-cell.has { border-color: rgba(52,211,153,0.45); color: var(--text); }
+  .tmpl-cell img { width: 100%; height: 32px; object-fit: contain; display: block; }
+  .tmpl-cell .empty { height: 32px; line-height: 32px; color: #475569; font-size: 11px; }
+  .tmpl-cell .cnt { font-size: 9px; color: var(--ok); }
+  .tmpl-del { position: absolute; top: 1px; right: 2px; width: 14px; height: 14px; line-height: 12px; padding: 0; border-radius: 50%; background: rgba(248,113,113,0.85); color: #fff; font-size: 10px; }
+  .sim-bar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 6px; font-size: 11px; }
+  .sim-bar label { display: inline-flex; align-items: center; gap: 3px; cursor: pointer; color: #cbd5e1; }
+  .sim-result { background: var(--card2); border: 1px solid rgba(56,189,248,0.45); border-radius: 8px; padding: 8px; margin-top: 6px; }
+  details summary { cursor: pointer; font-size: 12px; color: var(--muted); font-weight: 700; list-style: none; display: flex; justify-content: space-between; align-items: center; }
+  details summary::-webkit-details-marker { display: none; }
+  details[open] summary { margin-bottom: 6px; color: var(--text); }
+  .divider { border-top: 1px solid #1e2a4a; margin: 10px 0; }
+  .muted { color: var(--muted); }
+  .small { font-size: 11px; }
+</style>
+</head>
+<body>
+<div class="shell">
+  <div class="header">
+    <div>
+      <div class="title">🀄 立直麻将 · 实时辅助与算番学习工作台</div>
+      <div class="win-sub" id="winInfo">窗口锁定: 检测中...</div>
+    </div>
+    <div class="hdr-right">
+      <span class="badge review" id="modeBadge" style="display:none;"><span class="dot"></span>复盘/练习中</span>
+      <div class="badge" id="statusBadge"><span class="dot"></span><span id="statusText">连接中...</span></div>
+    </div>
+  </div>
+
+  <div class="review-banner" id="reviewBanner">
+    <span id="reviewBannerText">正在查看复盘/练习手牌（后台实时监控不受影响）</span>
+    <button class="btn-ok btn-sm" onclick="exitReviewMode()">返回实时监控</button>
+  </div>
+
+  <div class="call-banner" id="callBanner">
+    <div class="call-head">
+      <span class="call-title" id="callTitle">⚡ 鸣牌动作提示</span>
+      <span class="tag purple" id="callOffered">—</span>
+    </div>
+    <div class="small" id="callCompare" style="margin-top:4px;color:#e2e8f0;font-weight:600;"></div>
+    <div class="small muted" id="callReason" style="margin-top:2px;"></div>
+    <div id="callCandidates" style="margin-top:5px;"></div>
+  </div>
+
+  <div class="grid">
+    <!-- Left Column: Live Recommendation, Click-to-Compare Hand, Advice & Wait Breakdown -->
+    <div class="col">
+      <div class="hero" id="heroCard">
+        <div class="hero-label">
+          <span id="heroLabel">当前推荐 · 最优切牌</span>
+          <span id="holdPill" class="hold-pill" style="display:none;">保持中</span>
+        </div>
+        <div class="hero-tile" id="heroTile">等待识别</div>
+        <div class="hero-why" id="heroWhy"></div>
+        <div class="hero-sub" id="heroSub">切到雀魂对局界面后，会自动定位并分析手牌</div>
+        <div class="tag-row" id="heroTags"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">
+          <span>🖐 当前手牌（点任意牌问「如果我切这张会怎样？」）</span>
+          <span id="handCode">—</span>
+        </div>
+        <div class="hand-bar" id="handBar"><span class="muted small">等待完整手牌...</span></div>
+        <div class="meld-strip" id="selfMeldBar" style="display:none;"></div>
+      </div>
+
+      <div class="card" id="previewCard">
+        <div class="card-title">
+          <span>实时手牌预览（绿=推荐切 / 青=已认 / 橙=待录）</span>
+          <span id="slotStats">切分: 0</span>
+        </div>
+        <div class="preview-wrap"><img id="handImg" src="/api/hand.jpg" alt="等待画面..."></div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">
+          <span>Top 5 出牌建议 & 思维拆解（点击对比 #1）</span>
+          <span class="small muted" id="advHint">实时排序</span>
+        </div>
+        <div id="altList"><div class="adv-row"><span class="muted">等待手牌识别完成</span></div></div>
+      </div>
+
+      <div class="card" id="waitDetailCard">
+        <div class="card-title">
+          <span id="waitCardTitle">🎯 听牌明细 · 听牌形 / 剩余来源 / 片和检测</span>
+          <span id="waitShapeBadge" class="tag">—</span>
+        </div>
+        <div id="waitDetailBody"><span class="muted small">进入听牌或有可听牌切法时，自动逐张拆解每张待牌的剩余来源与有无役！</span></div>
+      </div>
+    </div>
+
+    <!-- Right Column: Closest Yaku Roadmap, 34-Tile Remaining Matrix, Single-Page Learning Workbench -->
+    <div class="col">
+      <div class="card">
+        <div class="card-title">
+          <span>🧭 做牌方向 & 最接近牌型（可做哪些役 / 还差什么）</span>
+          <span class="small muted">按可行性排序</span>
+        </div>
+        <div class="yd-list" id="yakuDirList"><span class="muted small">等待手牌识别...</span></div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">
+          <span>🧮 牌局残牌统计表（34种牌剩余 · 核对牌河）</span>
+          <span class="small muted" id="riverSummaryText">场见 0 · 扫河 0</span>
+        </div>
+        <div id="matrixWrap"><span class="muted small">等待识别手牌...</span></div>
+        <div class="legend-row">
+          <span><b style="color:#34d399;">■</b> 待牌</span>
+          <span><b style="color:#38bdf8;">■</b> 进张</span>
+          <span><b style="color:#93c5fd;">■</b> 手牌</span>
+          <span><b style="color:#fbbf24;">▀</b> 宝牌</span>
+          <span><b style="color:#ef4444;">●</b> 自河(振听源)</span>
+        </div>
+        <div class="mat-detail" id="matDetail">
+          <span>点上方任意牌格查看「手里 / 自河 / 他河 / 宝牌指示 / 副露」明细</span>
+        </div>
+        <details style="margin-top:6px;">
+          <summary><span>查看已扫描到的四家牌河与副露明细</span><span class="small" style="color:#38bdf8;">展开 ▾</span></summary>
+          <div class="river-dump" id="riverDump">暂无扫描数据</div>
+        </details>
+      </div>
+
+      <div class="card">
+        <div class="tabs">
+          <button class="tab-btn active" id="tabBtn_compare" onclick="switchTab('compare')">🧠 纠错对比</button>
+          <button class="tab-btn" id="tabBtn_learn" onclick="switchTab('learn')">📐 算番图鉴</button>
+          <button class="tab-btn" id="tabBtn_review" onclick="switchTab('review')">🕒 复盘练牌</button>
+          <button class="tab-btn" id="tabBtn_tools" onclick="switchTab('tools')">⚙ 场况/模板</button>
+        </div>
+
+        <!-- Tab 1: AI vs User Mistake Correction -->
+        <div class="tab-pane active" id="tab_compare">
+          <div id="compareBox">
+            <div class="hint" style="margin-top:0;">
+              💡 <b>边打边学：</b>当你疑惑「为什么 AI 切这张不切那张？」时，直接点击上方 <b>当前手牌里的任意一张牌</b>（或 Top 5 建议），这里会立刻对比你的思路与 AI 最优解，标出少了哪些进张、两步好形差异与常见误区！
+            </div>
+          </div>
+          <div class="divider"></div>
+          <div class="card-title" style="margin-bottom:4px;">
+            <span>📓 我的纠错本（持久化保存在 data/study_notes.json）</span>
+            <button class="btn-sec btn-sm" onclick="loadStudyNotes()">刷新</button>
+          </div>
+          <div id="notesList"><span class="muted small">暂无笔记，对比后点击「记入纠错本」即可保存。</span></div>
+        </div>
+
+        <!-- Tab 2: Interactive Score/Fu Simulator + Yaku Guide + Common Mistakes -->
+        <div class="tab-pane" id="tab_learn">
+          <div class="card-title" style="margin-bottom:4px;"><span>🧮 实时算番/符数模拟器（套用当前手牌或复盘牌）</span></div>
+          <div class="sim-bar">
+            <span>和牌张:</span>
+            <input type="text" id="simWinCode" placeholder="自动" style="width:58px;text-align:center;" />
+            <label><input type="checkbox" id="simTsumo" onchange="runScoreSim()" />自摸</label>
+            <label><input type="checkbox" id="simRiichi" checked onchange="runScoreSim()" />立直</label>
+            <label><input type="checkbox" id="simIppatsu" onchange="runScoreSim()" />一发</label>
+            <button class="btn-ok btn-sm" onclick="runScoreSim()">计算番符</button>
+          </div>
+          <div id="simResult" class="sim-result"><span class="muted small">听牌或输入待牌后点击「计算番符」，展示每项符数加法与子/亲点数。</span></div>
+
+          <details style="margin-top:10px;border-top:1px solid #1e2a4a;padding-top:8px;" open>
+            <summary><span>📊 点数速查表（常规无切上满贯标准）</span><span class="small" style="color:#38bdf8;">收起/展开 ▾</span></summary>
+            <div class="tbl-wrap" id="scoreTableWrap"></div>
+          </details>
+
+          <details style="margin-top:10px;border-top:1px solid #1e2a4a;padding-top:8px;" open>
+            <summary><span>📚 常用役种图鉴（绿色高亮=当前手牌命中/接近）</span><span class="small" style="color:#38bdf8;">收起/展开 ▾</span></summary>
+            <div class="tbl-wrap" id="yakuGuideWrap"></div>
+          </details>
+
+          <details style="margin-top:10px;border-top:1px solid #1e2a4a;padding-top:8px;">
+            <summary><span>⚠ 新手最常犯的 8 个误区</span><span class="small" style="color:#38bdf8;">展开 ▾</span></summary>
+            <div id="mistakesWrap" style="margin-top:6px;"></div>
+          </details>
+        </div>
+
+        <!-- Tab 3: History Replay & Manual MPSZ Practice -->
+        <div class="tab-pane" id="tab_review">
+          <div class="card-title" style="margin-bottom:4px;"><span>🎯 任意手牌练习（不影响实时监控）</span></div>
+          <div class="ctx-grid">
+            <div class="ctx-field" style="grid-column: span 2;">
+              <label>输入 MPSZ 手牌（13 或 14 张，含赤五 0m/0p/0s）</label>
+              <input type="text" id="pracHand" placeholder="如 223456m23678p678s" onkeydown="if(event.key==='Enter') runCustomPractice()" />
+            </div>
+            <div class="ctx-field">
+              <label>宝牌指示牌 (可选)</label>
+              <input type="text" id="pracDora" placeholder="如 5z" />
+            </div>
+            <div class="ctx-field">
+              <label>场上额外可见牌 (牌河等)</label>
+              <input type="text" id="pracVis" placeholder="如 114p" />
+            </div>
+          </div>
+          <div class="btn-row">
+            <button class="btn-purple" onclick="runCustomPractice()">分析此手牌</button>
+            <button class="btn-sec btn-sm" onclick="loadPreset('223456m23678p678s','5z','')">断幺片和例</button>
+            <button class="btn-sec btn-sm" onclick="loadPreset('234m555s2344466p','','')">对倒+23复合</button>
+            <button class="btn-sec btn-sm" onclick="loadPreset('123m456m23p57p56s11z','','')">两面vs嵌张</button>
+          </div>
+          <div class="msg" id="pracMsg" style="margin-top:4px;"></div>
+
+          <div class="divider"></div>
+          <div class="card-title" style="margin-bottom:4px;">
+            <span>🕒 最近真实对局手牌复盘（点击载入分析）</span>
+            <button class="btn-sec btn-sm" onclick="loadHistoryLogs()">刷新记录</button>
+          </div>
+          <div id="histList" style="max-height:290px;overflow-y:auto;"><span class="muted small">点击切换本标签页自动加载...</span></div>
+        </div>
+
+        <!-- Tab 4: Context / ROI Calibration / Template Manager -->
+        <div class="tab-pane" id="tab_tools">
+          <details open>
+            <summary><span>⚙ 场况设置（宝牌 / 副露 / 场风 / 补充可见牌）</span><span class="small" style="color:#38bdf8;">▾</span></summary>
+            <div class="ctx-grid">
+              <div class="ctx-field">
+                <label>宝牌指示牌 (MPSZ, 留空自动)</label>
+                <input type="text" id="ctxDora" placeholder="如 4p 或 8m2s" />
+              </div>
+              <div class="ctx-field">
+                <label>副露组数</label>
+                <select id="ctxMelds">
+                  <option value="auto">自动推断</option>
+                  <option value="0">0 (门清)</option>
+                  <option value="1">1 副露</option>
+                  <option value="2">2 副露</option>
+                  <option value="3">3 副露</option>
+                  <option value="4">4 副露</option>
+                </select>
+              </div>
+              <div class="ctx-field">
+                <label>场风</label>
+                <select id="ctxRoundWind">
+                  <option value="27">东场</option>
+                  <option value="28">南场</option>
+                </select>
+              </div>
+              <div class="ctx-field">
+                <label>自风</label>
+                <select id="ctxSeatWind">
+                  <option value="27">东</option>
+                  <option value="28">南</option>
+                  <option value="29">西</option>
+                  <option value="30">北</option>
+                </select>
+              </div>
+            </div>
+            <div class="ctx-field">
+              <label>手动补充可见牌 (漏扫的牌河/他家副露 MPSZ)</label>
+              <div style="display:flex;gap:5px;">
+                <input type="text" id="ctxVisible" placeholder="如 11s9m44p" style="flex:1;" />
+                <button class="btn-sec btn-sm" onclick="clearManualVisible()">清空</button>
+              </div>
+            </div>
+            <div class="btn-row">
+              <button class="btn-ok" onclick="applyContext()">应用场况</button>
+              <span class="msg" id="ctxMsg"></span>
+            </div>
+          </details>
+
+          <details id="roiDetails" style="margin-top:10px;border-top:1px solid #1e2a4a;padding-top:8px;" ontoggle="if(this.open) refreshWindowPreview()">
+            <summary><span>🎯 区域标定（青=手牌 / 黄=宝牌 / 紫=牌河 / 绿=副露）</span><span class="small" style="color:#38bdf8;">展开 ▾</span></summary>
+            <div class="preview-wrap"><img id="winImg" src="" alt="点击展开加载窗口预览..." /></div>
+            <div class="btn-row">
+              <button class="btn-ok" onclick="autoLocateRoi()">一键自动定位手牌区</button>
+              <button class="btn-sec" onclick="refreshWindowPreview()">刷新窗口画面</button>
+              <span class="msg" id="roiMsg"></span>
+            </div>
+            <div class="slider-row"><span>X</span><input type="range" id="roiX" min="0" max="0.6" step="0.005" oninput="scheduleSetRoi()"><span id="roiXVal">0.115</span></div>
+            <div class="slider-row"><span>Y</span><input type="range" id="roiY" min="0.55" max="0.95" step="0.005" oninput="scheduleSetRoi()"><span id="roiYVal">0.835</span></div>
+            <div class="slider-row"><span>宽 W</span><input type="range" id="roiW" min="0.25" max="0.98" step="0.005" oninput="scheduleSetRoi()"><span id="roiWVal">0.745</span></div>
+            <div class="slider-row"><span>高 H</span><input type="range" id="roiH" min="0.06" max="0.30" step="0.005" oninput="scheduleSetRoi()"><span id="roiHVal">0.155</span></div>
+          </details>
+
+          <div class="divider"></div>
+          <div class="card-title" style="margin-bottom:4px;">
+            <span>模板采集与纠错（支持同牌自动填充）</span>
+            <span id="tmplCount">已存模板: 0/37</span>
+          </div>
+          <div class="btn-row">
+            <button onclick="grabSlots()">1. 抓取手牌切片</button>
+            <button class="btn-ok" onclick="saveLabels()">2. 一键保存并生效</button>
+            <label class="small muted" style="display:inline-flex;align-items:center;gap:3px;cursor:pointer;">
+              <input type="checkbox" id="onlyUnknownChk" onchange="applySlotFilter()">仅看未识别
+            </label>
+          </div>
+          <div class="btn-row">
+            <input type="text" id="quickLine" placeholder="整行快捷填牌 (如 2455699m25p88s35z2s)"
+                   style="flex:1;" onkeydown="if(event.key==='Enter') applyQuickLine()" />
+            <button onclick="applyQuickLine()" class="btn-sec btn-sm">填入</button>
+          </div>
+          <div class="hint"><span class="msg" id="saveMsg"></span>万=1m~9m，筒=1p~9p，索=1s~9s，赤五=0m/0p/0s，东南西北白发中=1z~7z。可随时 Ctrl+V 粘贴截图解析。</div>
+          <div class="slot-grid" id="slotGrid"></div>
+
+          <details style="margin-top:10px;border-top:1px solid #1e2a4a;padding-top:8px;" id="tmplDetails" ontoggle="if(this.open) loadTemplateGallery()">
+            <summary><span>📚 37张模板总览（点击展开管理）</span><span class="small" style="color:#38bdf8;">管理 ▾</span></summary>
+            <div class="tmpl-grid" id="tmplGrid"></div>
+          </details>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+const SUIT_LABEL = { m: '万', p: '筒', s: '索', z: '字' };
+const HONOR_CN = { 1: '东', 2: '南', 3: '西', 4: '北', 5: '白', 6: '发', 7: '中' };
+
+let frozenSlots = [];
+let frozenSnapshotId = null;
+let similarGroups = [];
+let lastFrame = -1;
+let roiTimer = null;
+let roiInitialized = false;
+
+let viewMode = 'live'; // 'live' | 'review'
+let currentData = null; // currently displayed state (live or review)
+let reviewCtx = null; // { hand_mpsz, dora, visible, melds, round_wind, seat_wind, auto_discards }
+let selectedCompareCode = '';
+let lastCompareResult = null;
+let learningRefCache = null;
+let selectedMatTile = null;
+let activeWaitDetailOverride = null; // when user clicks a specific advice row
+let activeWaitDiscardCode = ''; // discard before simulating waits on 14-tile hand
+
+function esc(s) {
+  return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+function tileVisual(code) {
+  if (!code || code.length < 2) return { num: code || '?', suit: '', cls: 'suit-z' };
+  const s = code[1].toLowerCase();
+  const n = code[0];
+  if (s === 'z') return { num: HONOR_CN[n] || n, suit: '字', cls: 'suit-z' };
+  const isAka = n === '0';
+  return { num: isAka ? '5' : n, suit: isAka ? '赤' + SUIT_LABEL[s] : (SUIT_LABEL[s] || s), cls: `suit-${s}${isAka ? ' aka' : ''}` };
+}
+
+function tileChipHtml(code, opts = {}) {
+  const v = tileVisual(code);
+  const extra = opts.mini ? 'mini' : '';
+  const cls = [ 'tchip', v.cls, extra, opts.aiBest ? 'ai-best' : '', opts.userPick ? 'user-pick' : '' ].filter(Boolean).join(' ');
+  const clickAttr = opts.onclick ? `onclick="${opts.onclick}"` : '';
+  const badge = opts.aiBest && !opts.mini ? `<span class="ai-dot">AI</span>` : '';
+  const titleAttr = opts.title ? `title="${esc(opts.title)}"` : '';
+  return `<div class="${cls}" ${clickAttr} ${titleAttr}>${badge}<span class="tc-num">${esc(v.num)}</span><span class="tc-suit">${esc(v.suit)}</span></div>`;
+}
+
+function tagClass(t) {
+  if (t.includes('振听') || t.includes('切宝牌') || t.includes('切赤宝牌') || t.includes('无役') || t.includes('枯张')) return 'danger';
+  if (t.includes('和牌') || t.includes('听牌') || t.includes('断幺') || t.includes('留赤五')) {
+    if (t.includes('片和')) return 'warn';
+    return 'good';
+  }
+  if (t.includes('片和') || t.includes('拆役牌') || t.includes('现物')) return 'warn';
+  return '';
+}
+
+function switchTab(name) {
+  ['compare', 'learn', 'review', 'tools'].forEach(k => {
+    document.getElementById(`tabBtn_${k}`)?.classList.toggle('active', k === name);
+    document.getElementById(`tab_${k}`)?.classList.toggle('active', k === name);
+  });
+  if (name === 'learn') {
+    ensureLearningRef();
+    runScoreSim(true);
+  } else if (name === 'review') {
+    loadHistoryLogs();
+  } else if (name === 'compare') {
+    loadStudyNotes();
+  }
+}
+
+function renderHero(d) {
+  const heroCard = document.getElementById('heroCard');
+  const heroLabel = document.getElementById('heroLabel');
+  const heroTile = document.getElementById('heroTile');
+  const heroWhy = document.getElementById('heroWhy');
+  const heroSub = document.getElementById('heroSub');
+  const heroTags = document.getElementById('heroTags');
+  const holdPill = document.getElementById('holdPill');
+
+  heroCard.classList.remove('tsumo', 'furiten', 'warn');
+  heroTile.classList.remove('wait');
+  holdPill.style.display = (viewMode === 'live' && d.is_held) ? 'inline-block' : 'none';
+
+  const advices = d.advices || [];
+  const wait = d.waiting_info || null;
+
+  if (advices.length > 0 && advices[0].is_tsumo) {
+    heroCard.classList.add('tsumo');
+    heroLabel.textContent = '局势判定';
+    heroTile.textContent = '🎉 自摸和牌!';
+    heroWhy.textContent = '满足和牌形，确认有役即可和牌';
+    heroSub.textContent = advices[0].reason || '';
+    heroTags.innerHTML = (advices[0].tags || []).map(t => `<span class="tag ${tagClass(t)}">${esc(t)}</span>`).join('');
+  } else if (advices.length > 0) {
+    const top = advices[0];
+    if (top.furiten) heroCard.classList.add('furiten');
+    else if (top.is_katagari || top.all_no_yaku_damaten) heroCard.classList.add('warn');
+    heroLabel.textContent = viewMode === 'review' ? '练习/复盘 · AI 最优切牌' : '当前推荐 · 最优切牌';
+    heroTile.textContent = `切 ${top.tile_cn} (${top.tile_code})`;
+    heroWhy.textContent = top.why_short || '';
+    heroSub.textContent = top.reason || '';
+    heroTags.innerHTML = (top.tags || []).map(t => `<span class="tag ${tagClass(t)}">${esc(t)}</span>`).join('');
+  } else if (wait) {
+    const wd = wait.wait_detail || {};
+    heroLabel.textContent = '等待摸牌 (3n+1)';
+    heroTile.classList.add('wait');
+    const shapeTxt = wd.shape_label ? `（${wd.shape_label}）` : '';
+    heroTile.textContent = wait.is_tenpai
+      ? (wait.is_furiten ? `振听${shapeTxt} · ${wait.ukeire_count}枚` : `听牌${shapeTxt} · 共 ${wait.ukeire_count} 枚`)
+      : `${wait.shanten}向听 · 进张 ${wait.ukeire_count} 枚`;
+    if (wait.is_furiten) heroCard.classList.add('furiten');
+    else if (wd.is_katagari || wd.all_no_yaku_damaten) heroCard.classList.add('warn');
+    heroWhy.textContent = wd.katagari_warning || (wait.is_tenpai ? '点击下方任意待牌可模拟立直/自摸算番符数' : '观察右侧【做牌方向】选择最顺手的牌型');
+    heroSub.textContent = wait.summary || '';
+    const tags = [];
+    if (wait.is_tenpai) tags.push(`<span class="tag ${wait.is_furiten ? 'danger' : 'good'}">${wait.is_furiten ? '振听' : (wd.shape_label || '听牌')}</span>`);
+    if (wd.is_katagari) tags.push(`<span class="tag warn">片和注意</span>`);
+    if (wd.all_no_yaku_damaten) tags.push(`<span class="tag danger">默听无役</span>`);
+    heroTags.innerHTML = tags.join('');
+  } else {
+    heroLabel.textContent = '当前状态';
+    heroTile.textContent = d.detected_count > 0 ? '识别不完整' : '等待识别';
+    heroWhy.textContent = '';
+    heroSub.textContent = d.message || '实时监控中...';
+    heroTags.innerHTML = '';
+  }
+}
+
+function renderHandBar(d) {
+  const bar = document.getElementById('handBar');
+  document.getElementById('handCode').textContent = d.hand_mpsz || '—';
+  const selfMeldBar = document.getElementById('selfMeldBar');
+  const selfMelds = (d.remaining_stats && d.remaining_stats.meld_codes && d.remaining_stats.meld_codes.self) || d.auto_melds?.self || [];
+  if (selfMelds.length) {
+    selfMeldBar.style.display = 'flex';
+    selfMeldBar.innerHTML = `<b style="margin-right:4px;">自家已副露:</b>` + selfMelds.map(c => tileChipHtml(c, { mini: true })).join('');
+  } else {
+    selfMeldBar.style.display = 'none';
+  }
+  const tiles = d.hand_tiles || [];
+  if (!tiles.length) {
+    bar.innerHTML = `<span class="muted small">等待完整手牌...</span>`;
+    return;
+  }
+  const advices = d.advices || [];
+  const canCompare = advices.length > 0 && !advices[0].is_tsumo;
+  const bestCode = canCompare ? advices[0].tile_code : '';
+  const bestIsAka = canCompare ? !!advices[0].is_aka_discard : false;
+  let aiMarked = false;
+  bar.innerHTML = tiles.map(code => {
+    const norm = code.startsWith('0') ? ('5' + code[1]) : code;
+    let isBest = false;
+    if (canCompare && !aiMarked && norm === bestCode) {
+      if ((bestCode === '5m' || bestCode === '5p' || bestCode === '5s') && !bestIsAka && code.startsWith('0')) {
+        isBest = false;
+      } else {
+        isBest = true;
+        aiMarked = true;
+      }
+    }
+    const isPick = selectedCompareCode && norm === selectedCompareCode;
+    return tileChipHtml(code, {
+      aiBest: isBest,
+      userPick: isPick && !isBest,
+      onclick: canCompare ? `compareDiscard('${norm}')` : '',
+      title: canCompare ? `点击对比：如果我切 ${code}` : '等待摸牌中',
+    });
+  }).join('');
+}
+
+function renderCallBanner(d) {
+  const banner = document.getElementById('callBanner');
+  const cp = d.call_prompt;
+  const ca = d.call_advice;
+  if (!cp || !cp.active) {
+    banner.classList.remove('show', 'skip');
+    return;
+  }
+  banner.classList.add('show');
+  banner.classList.toggle('skip', !ca || !ca.should_call);
+  const labelMap = { pon: '碰', chi: '吃', kan: '杠', riichi: '立直', ron: '荣和', tsumo: '自摸', unknown_call: '鸣牌' };
+  const offeredTxt = (cp.offered_actions || []).map(k => labelMap[k] || k).join(' / ') || '鸣牌';
+  const claimedTxt = cp.claimed_tile_code ? ` · 来牌 ${cp.claimed_tile_code}${cp.claimed_tile_source === 'deduced' ? '(推算)' : ''}` : ' · 来牌未锁定';
+  document.getElementById('callOffered').textContent = `可选: ${offeredTxt}${claimedTxt}`;
+  if (ca) {
+    const comboStr = (ca.combo_codes || []).length ? ` (${ca.combo_codes.join('+')})` : '';
+    const cutStr = (ca.should_call && ca.best_discard_cn) ? ` → 后切 ${ca.best_discard_cn}(${ca.best_discard_code})` : '';
+    document.getElementById('callTitle').textContent = `⚡ 动作建议：【${ca.label_cn}】${comboStr}${cutStr}`;
+    const kStr = (ca.kuikae_blocked_codes || []).length ? ` · 禁食替: ${ca.kuikae_blocked_codes.join('/')}` : '';
+    document.getElementById('callCompare').textContent = `${ca.compare_summary || ''}${ca.yaku_hint ? ' · ' + ca.yaku_hint : ''}${kStr}`;
+    document.getElementById('callReason').textContent = ca.reason || '';
+    const cands = ca.candidate_options || [];
+    document.getElementById('callCandidates').innerHTML = cands.length
+      ? `<div class="small muted" style="margin-bottom:2px;">未锁定高亮来牌，已按当前手牌逐一推演合法选项：</div>` +
+        cands.map(c => `<div class="call-cand-row ${c.should_call ? 'rec' : ''}">
+          <span><b>${c.should_call ? '✅ 推荐' : '⏭ 跳过'} ${esc(c.label_cn)} ${esc(c.claimed_cn)}(${esc(c.claimed_code)})</b> [${esc(c.combo_str)}]</span>
+          <span>${c.shanten_after}向/${c.ukeire_after}枚 · ${esc(c.yaku_hint)}${c.best_discard_cn ? ` · 后切${esc(c.best_discard_cn)}` : ''}</span>
+        </div>`).join('')
+      : '';
+  } else {
+    document.getElementById('callTitle').textContent = `⚡ 检测到动作提示：${offeredTxt}`;
+    document.getElementById('callCompare').textContent = '';
+    document.getElementById('callReason').textContent = '等待手牌完整识别后给出建议...';
+    document.getElementById('callCandidates').innerHTML = '';
+  }
+}
+
+function renderAdvices(d) {
+  const altList = document.getElementById('altList');
+  const advices = d.advices || [];
+  const wait = d.waiting_info || null;
+  document.getElementById('advHint').textContent = advices.length ? '点击任意行对比 #1 并查看听牌' : '3n+1 等待摸牌';
+  if (advices.length > 0 && advices[0].is_tsumo) {
+    altList.innerHTML = `<div class="adv-row top1"><div class="adv-main" style="color:var(--ok);">已满足和牌形</div><div class="adv-why">确认有役即可点击自摸（可在【算番图鉴】查看精确番符与点数）</div></div>`;
+    return;
+  }
+  if (advices.length > 0) {
+    const topScore = advices[0].score ?? 0;
+    altList.innerHTML = advices.slice(0, 5).map((a, i) => {
+      const tagHtml = (a.tags || []).map(t => `<span class="tag ${tagClass(t)}">${esc(t)}</span>`).join('');
+      const diffTxt = i === 0 ? `<span class="tag good">最优</span>` : `<span class="small muted">分差 ${(a.score - topScore).toFixed(1)}</span>`;
+      let miniWait = '';
+      if (a.wait_detail && (a.wait_detail.details || []).length) {
+        const wStr = a.wait_detail.details.slice(0, 6).map(w => `${w.cn}(${w.remaining}${w.is_katagari_bad ? '!' : ''})`).join(' ');
+        miniWait = `<div class="small" style="color:#93c5fd;">→ ${esc(a.wait_detail.shape_label)}: ${esc(wStr)}</div>`;
+      }
+      return `<div class="adv-row ${i === 0 ? 'top1' : ''}" onclick="inspectAdviceRow(${i})">
+        <div class="adv-head">
+          <span class="adv-main">#${i + 1} 切 ${esc(a.tile_cn)} (${esc(a.tile_code)}) ${diffTxt} ${tagHtml}</span>
+          <span class="adv-meta">${esc(a.reason)}</span>
+        </div>
+        ${a.why_short ? `<div class="adv-why">💡 ${esc(a.why_short)}</div>` : ''}
+        ${miniWait}
+      </div>`;
+    }).join('');
+    return;
+  }
+  if (wait) {
+    altList.innerHTML = `<div class="adv-row top1"><div class="adv-main" style="color:var(--accent);">${esc(wait.summary)}</div><div class="adv-why">可在下方【听牌明细】核对每张待牌的剩余来源与片和风险</div></div>`;
+    return;
+  }
+  altList.innerHTML = `<div class="adv-row"><span class="muted">${esc(d.message || '等待手牌识别完成')}</span></div>`;
+}
+
+function inspectAdviceRow(idx) {
+  if (!currentData || !(currentData.advices || [])[idx]) return;
+  const adv = currentData.advices[idx];
+  if (adv.wait_detail && (adv.wait_detail.details || []).length) {
+    activeWaitDetailOverride = { title: `切 ${adv.tile_cn}(${adv.tile_code}) 后听牌明细`, detail: adv.wait_detail, discardCode: adv.tile_code };
+    renderWaitDetail(currentData);
+  }
+  compareDiscard(adv.tile_code);
+}
+
+function renderWaitDetail(d) {
+  const titleEl = document.getElementById('waitCardTitle');
+  const badgeEl = document.getElementById('waitShapeBadge');
+  const bodyEl = document.getElementById('waitDetailBody');
+
+  let wd = null;
+  let titleTxt = '🎯 听牌明细 · 听牌形 / 剩余来源 / 片和检测';
+  activeWaitDiscardCode = '';
+  if (activeWaitDetailOverride && activeWaitDetailOverride.detail) {
+    wd = activeWaitDetailOverride.detail;
+    titleTxt = `🎯 ${activeWaitDetailOverride.title}`;
+    activeWaitDiscardCode = activeWaitDetailOverride.discardCode || '';
+  } else if (d.waiting_info && d.waiting_info.wait_detail && (d.waiting_info.wait_detail.details || []).length) {
+    wd = d.waiting_info.wait_detail;
+  } else if (d.advices && d.advices[0] && d.advices[0].wait_detail && (d.advices[0].wait_detail.details || []).length) {
+    wd = d.advices[0].wait_detail;
+    titleTxt = `🎯 按 AI 推荐切 ${d.advices[0].tile_cn}(${d.advices[0].tile_code}) 后的听牌明细`;
+    activeWaitDiscardCode = d.advices[0].tile_code || '';
+  }
+
+  titleEl.textContent = titleTxt;
+  if (!wd || !(wd.details || []).length) {
+    badgeEl.className = 'tag';
+    badgeEl.textContent = d.waiting_info ? `${d.waiting_info.shanten}向听` : '未听牌';
+    bodyEl.innerHTML = `<span class="muted small">当前尚未听牌。进入听牌或出现可听牌的切法时，这里会逐张列出：<b>剩几枚（来源分解）+ 两面/对倒/复合拆解 + 荣和/自摸/立直有无役</b>。</span>`;
+    return;
+  }
+
+  badgeEl.className = 'tag ' + (wd.is_katagari ? 'warn' : (wd.all_no_yaku_damaten ? 'danger' : 'good'));
+  badgeEl.textContent = `${wd.shape_label || '听牌'} · 共${wd.total_remaining ?? 0}枚`;
+
+  let html = '';
+  if (wd.katagari_warning) {
+    html += `<div class="alert-box ${wd.all_no_yaku_damaten ? 'danger' : ''}">⚠ ${esc(wd.katagari_warning)}</div>`;
+  }
+
+  html += wd.details.map(w => {
+    const remCls = w.remaining === 0 ? 'zero' : (w.remaining <= 2 ? 'low' : '');
+    const srcParts = [
+      `手${w.in_hand}`, `自河${w.in_river_self}`, `他河${w.in_river_opp}`,
+      `宝指${w.in_dora_ind}`, `副露${w.in_melds}`,
+    ];
+    const ron = w.ron_score || {};
+    const tsu = w.tsumo_score || {};
+    const rii = w.riichi_ron_score || null;
+    const ronHtml = ron.has_yaku
+      ? `<span class="sc-chip ok">默听荣: ${esc(ron.tier_label)} (${esc((ron.yaku_names || []).join('+'))}) 子${ron.child_ron}</span>`
+      : `<span class="sc-chip bad">默听荣: 无役! ${w.is_katagari_bad ? '(片和)' : ''}</span>`;
+    const tsuHtml = tsu.has_yaku
+      ? `<span class="sc-chip ok">自摸: ${esc(tsu.tier_label)} 子${(tsu.child_tsumo || []).join('/')}</span>`
+      : `<span class="sc-chip bad">自摸: 无役</span>`;
+    const riiHtml = rii && rii.has_yaku
+      ? `<span class="sc-chip">立直荣: ${esc(rii.tier_label)} 子${rii.child_ron}</span>`
+      : '';
+    const itemCls = w.is_furiten ? 'wait-item furiten' : (w.is_katagari_bad ? 'wait-item kata-bad' : 'wait-item');
+    return `<div class="${itemCls}">
+      <div class="wait-top">
+        <div class="wait-tile-lbl">
+          ${tileChipHtml(w.code, { mini: true })}
+          <span>${esc(w.cn)}</span>
+          <span class="tag purple">${esc(w.wait_label)}</span>
+          ${w.remaining === 0 ? `<span class="tag danger">已枯</span>` : ''}
+          ${w.is_furiten ? `<span class="tag danger">振听</span>` : ''}
+          ${w.is_katagari_bad ? `<span class="tag danger">片和无断幺/无役</span>` : ''}
+          ${w.tanyao_ok ? `<span class="tag good">断幺OK</span>` : ''}
+        </div>
+        <div style="display:flex;align-items:center;gap:5px;">
+          <span class="rem-pill ${remCls}">剩 ${w.remaining}/4</span>
+          <button class="btn-sec btn-sm" onclick="simulateWaitTile('${w.code}')">算番</button>
+        </div>
+      </div>
+      <div class="wait-src">来源: ${srcParts.join(' · ')}</div>
+      ${w.split_hint ? `<div class="wait-split">拆解: ${esc(w.split_hint)}</div>` : ''}
+      <div class="wait-scores">${ronHtml}${tsuHtml}${riiHtml}</div>
+    </div>`;
+  }).join('');
+  bodyEl.innerHTML = html;
+}
+
+function simulateWaitTile(code) {
+  document.getElementById('simWinCode').value = code;
+  switchTab('learn');
+  runScoreSim(false);
+}
+
+function renderYakuDirections(d) {
+  const wrap = document.getElementById('yakuDirList');
+  const list = d.yaku_directions || [];
+  if (!list.length) {
+    wrap.innerHTML = `<span class="muted small">等待完整手牌以评估做牌方向...</span>`;
+    return;
+  }
+  wrap.innerHTML = list.map(it => {
+    const badge = it.id === 'dora_reminder'
+      ? `<span class="tag warn">非役·加番</span>`
+      : (it.status === 'ready'
+        ? `<span class="tag good">已达成/可做</span>`
+        : (it.status === 'near' ? `<span class="tag">差 ${it.missing}</span>` : `<span class="tag warn">差 ${it.missing}</span>`));
+    const keepHtml = (it.keep_tiles || []).length ? `<span style="color:var(--ok);">留: ${esc(it.keep_tiles.join(' '))}</span>` : '';
+    const avoidHtml = (it.avoid_tiles || []).length ? `<span style="color:var(--warn);">避: ${esc(it.avoid_tiles.join(' '))}</span>` : '';
+    return `<div class="yd-row ${it.status}">
+      <div class="yd-head">
+        <span class="yd-name">${esc(it.name)} <span class="tag purple">${esc(it.han_text)}</span></span>
+        ${badge}
+      </div>
+      <div class="yd-bar"><div class="yd-fill" style="width:${it.progress}%"></div></div>
+      <div class="yd-hint">${esc(it.hint)}</div>
+      ${(keepHtml || avoidHtml) ? `<div class="yd-chips">${keepHtml}${avoidHtml}</div>` : ''}
+    </div>`;
+  }).join('');
+}
+
+function renderMatrix(d) {
+  const wrap = document.getElementById('matrixWrap');
+  const rs = d.remaining_stats;
+  if (!rs || !(rs.tiles || []).length) {
+    wrap.innerHTML = `<span class="muted small">等待识别手牌...</span>`;
+    return;
+  }
+  const rc = rs.river_codes || {};
+  const mc = rs.meld_codes || {};
+  const rSelf = (rc.self || []).length, rKami = (rc.kamicha || []).length, rToi = (rc.toimen || []).length, rShi = (rc.shimocha || []).length;
+  const mTot = rs.meld_total || 0;
+  document.getElementById('riverSummaryText').textContent = `场见 ${rs.visible_total} · 扫河 ${rs.river_total} (自${rSelf}/上${rKami}/对${rToi}/下${rShi}) · 副露 ${mTot}`;
+
+  const waitIds = new Set();
+  const ukeireIds = new Set();
+  if (d.waiting_info && d.waiting_info.is_tenpai) {
+    (d.waiting_info.ukeire_tiles || []).forEach(id => waitIds.add(id));
+  } else if (d.waiting_info) {
+    (d.waiting_info.ukeire_tiles || []).forEach(id => ukeireIds.add(id));
+  } else if (d.advices && d.advices[0]) {
+    const a0 = d.advices[0];
+    (a0.ukeire_tiles || []).forEach(id => (a0.shanten === 0 ? waitIds : ukeireIds).add(id));
+  }
+
+  const bySuit = [
+    { lbl: '万', tiles: rs.tiles.slice(0, 9), cls: '' },
+    { lbl: '筒', tiles: rs.tiles.slice(9, 18), cls: '' },
+    { lbl: '索', tiles: rs.tiles.slice(18, 27), cls: '' },
+    { lbl: '字', tiles: rs.tiles.slice(27, 34), cls: 'honors' },
+  ];
+
+  wrap.innerHTML = bySuit.map(row => {
+    const cells = row.tiles.map(t => {
+      const classes = ['mcell', `r${Math.min(4, Math.max(0, t.rem))}`];
+      if (t.hand > 0) classes.push('in-hand');
+      if (waitIds.has(t.id)) classes.push('is-wait');
+      else if (ukeireIds.has(t.id)) classes.push('is-ukeire');
+      if (t.is_dora) classes.push('is-dora');
+      const shortLbl = t.id >= 27 ? HONOR_CN[t.id - 26] : t.code;
+      const tip = `${t.cn}(${t.code}): 剩${t.rem} | 手${t.hand} 自河${t.self_river} 他河${t.opp_river} 手动${t.manual_vis} 宝指${t.dora_ind} 副露${t.melds}`;
+      return `<div class="${classes.join(' ')}" title="${esc(tip)}" onclick="selectMatrixTile(${t.id})">
+        ${t.is_furiten_src ? `<span class="f-dot"></span>` : ''}
+        <div class="mc-c">${esc(shortLbl)}</div>
+        <div class="mc-r">${t.rem}</div>
+      </div>`;
+    }).join('');
+    return `<div class="mat-suit ${row.cls}"><div class="mat-lbl">${row.lbl}</div>${cells}</div>`;
+  }).join('');
+
+  if (selectedMatTile !== null) showMatrixTileDetail(selectedMatTile);
+
+  const dump = document.getElementById('riverDump');
+  const seatLbl = { self: '自河', kamicha: '上家', toimen: '对家', shimocha: '下家' };
+  const meldLbl = { self: '自副露', kamicha: '上副露', toimen: '对副露', shimocha: '下副露' };
+  const parts = Object.entries(seatLbl).map(([k, lbl]) => `<b>${lbl}:</b> ${(rc[k] || []).join(' ') || '（空）'}`);
+  const mParts = Object.entries(meldLbl).map(([k, lbl]) => `<b>${lbl}:</b> ${(mc[k] || []).join(' ') || '（空）'}`);
+  const doraPart = `<b>宝牌指示:</b> ${(rs.dora_ind_codes || []).join(' ') || '无'} → <b>宝牌:</b> ${(rs.dora_codes || []).join(' ') || '无'}`;
+  dump.innerHTML = doraPart + '<br>' + parts.join('<br>') + '<br>' + mParts.join(' &nbsp;|&nbsp; ');
+}
+
+function selectMatrixTile(tid) {
+  selectedMatTile = tid;
+  showMatrixTileDetail(tid);
+}
+
+function showMatrixTileDetail(tid) {
+  const rs = currentData?.remaining_stats;
+  if (!rs) return;
+  const t = (rs.tiles || []).find(x => x.id === tid);
+  if (!t) return;
+  const doraTxt = t.is_dora ? ' · <b style="color:#fbbf24;">宝牌</b>' : '';
+  const fTxt = t.is_furiten_src ? ' · <b style="color:#f87171;">自河打过(注意振听)</b>' : '';
+  const addBtn = viewMode === 'live'
+    ? `<button class="btn-sec btn-sm" onclick="quickAddVisible('${t.code}')">+1 记为漏扫可见牌</button>`
+    : '';
+  document.getElementById('matDetail').innerHTML = `
+    <span><b>${esc(t.cn)}(${esc(t.code)})</b> 剩 <b>${t.rem}/4</b> · 手${t.hand} 自河${t.self_river} 他河${t.opp_river} 手动${t.manual_vis} 宝指${t.dora_ind} 副露${t.melds}${doraTxt}${fTxt}</span>
+    ${addBtn}`;
+}
+
+async function quickAddVisible(code) {
+  const el = document.getElementById('ctxVisible');
+  el.value = (el.value.trim() + code);
+  await applyContext();
+  if (selectedMatTile !== null) showMatrixTileDetail(selectedMatTile);
+}
+
+async function clearManualVisible() {
+  document.getElementById('ctxVisible').value = '';
+  await applyContext();
+}
+
+function renderAll(d) {
+  currentData = d;
+  renderCallBanner(d);
+  renderHero(d);
+  renderHandBar(d);
+  renderAdvices(d);
+  renderWaitDetail(d);
+  renderYakuDirections(d);
+  renderMatrix(d);
+  if (learningRefCache && document.getElementById('tab_learn').classList.contains('active')) {
+    renderYakuGuide();
+  }
+}
+
+async function compareDiscard(code) {
+  if (!currentData) return;
+  selectedCompareCode = code;
+  renderHandBar(currentData);
+  switchTab('compare');
+
+  const payload = { chosen_code: code };
+  if (viewMode === 'review' && reviewCtx) {
+    Object.assign(payload, reviewCtx);
+  }
+  const box = document.getElementById('compareBox');
+  box.innerHTML = `<span class="muted small">正在对比切 ${esc(code)}...</span>`;
+  try {
+    const res = await fetch('/api/compare_discard', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const d = await res.json();
+    if (!d.ok) {
+      box.innerHTML = `<div class="alert-box danger">${esc(d.error || '无法对比')}</div>`;
+      return;
+    }
+    lastCompareResult = d;
+    const vCls = d.verdict === 'same' ? 'good' : (d.verdict === 'close' ? '' : (d.verdict === 'suboptimal' ? 'warn' : 'danger'));
+    const ai = d.ai_choice, me = d.user_choice;
+    const lostHtml = (d.lost_tiles || []).length
+      ? `<div class="small" style="margin-top:5px;">❌ <b>少掉进张:</b> ${d.lost_tiles.map(x => `${esc(x.cn)}(${x.rem})`).join(' ')}</div>` : '';
+    const gainHtml = (d.gained_tiles || []).length
+      ? `<div class="small" style="margin-top:3px;">➕ <b>新增进张:</b> ${d.gained_tiles.map(x => `${esc(x.cn)}(${x.rem})`).join(' ')}</div>` : '';
+    const mTags = (d.mistake_tags || []).map(t => `<span class="tag ${t.includes('取舍') ? '' : 'warn'}">${esc(t)}</span>`).join(' ');
+
+    box.innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
+        <span class="tag ${vCls}" style="font-size:12px;padding:2px 9px;">${esc(d.verdict_label)}</span>
+        <span>${mTags}</span>
+      </div>
+      <div class="cmp-grid">
+        <div class="cmp-side ai">
+          <div class="cmp-head">AI 最优推荐</div>
+          <div class="cmp-tile" style="color:var(--ok);">切 ${esc(ai.tile_cn)} (${esc(ai.tile_code)})</div>
+          <div class="small muted">${esc(ai.shape_desc)}</div>
+          <div class="small">${ai.shanten}向听 · 进张 <b>${ai.ukeire}</b> 枚${ai.avg_waits ? ` · 期望听${ai.avg_waits}` : ''}</div>
+          <div class="tag-row" style="justify-content:flex-start;">${(ai.tags || []).map(t => `<span class="tag ${tagClass(t)}">${esc(t)}</span>`).join('')}</div>
+        </div>
+        <div class="cmp-side me">
+          <div class="cmp-head">你的选择</div>
+          <div class="cmp-tile" style="color:#ddd6fe;">切 ${esc(me.tile_cn)} (${esc(me.tile_code)})</div>
+          <div class="small muted">${esc(me.shape_desc)}</div>
+          <div class="small">${me.shanten}向听 · 进张 <b>${me.ukeire}</b> 枚${me.avg_waits ? ` · 期望听${me.avg_waits}` : ''}</div>
+          <div class="tag-row" style="justify-content:flex-start;">${(me.tags || []).map(t => `<span class="tag ${tagClass(t)}">${esc(t)}</span>`).join('')}</div>
+        </div>
+      </div>
+      <ul class="bullet-list">${(d.summary_bullets || []).map(b => `<li>${esc(b)}</li>`).join('')}</ul>
+      ${lostHtml}${gainHtml}
+      <div class="btn-row">
+        <input type="text" id="noteText" placeholder="写一句自己的心得（可选），如：以后先看23连张" style="flex:1;" />
+        <button class="btn-ok btn-sm" onclick="saveStudyNote()">💾 记入纠错本</button>
+      </div>
+    `;
+  } catch (e) {
+    box.innerHTML = `<div class="alert-box danger">对比请求失败</div>`;
+  }
+}
+
+async function saveStudyNote() {
+  if (!lastCompareResult) return;
+  const d = lastCompareResult;
+  const userNote = document.getElementById('noteText')?.value.trim() || '';
+  await fetch('/api/study_notes', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      hand_mpsz: d.hand_mpsz,
+      ai_cut: `${d.ai_choice.tile_cn}(${d.ai_choice.tile_code})`,
+      user_cut: `${d.user_choice.tile_cn}(${d.user_choice.tile_code})`,
+      verdict: d.verdict_label,
+      mistake_tags: d.mistake_tags || [],
+      summary: (d.summary_bullets || [])[0] || '',
+      user_note: userNote,
+    }),
+  });
+  if (document.getElementById('noteText')) document.getElementById('noteText').value = '';
+  loadStudyNotes();
+}
+
+async function loadStudyNotes() {
+  try {
+    const res = await fetch('/api/study_notes', { cache: 'no-store' });
+    const d = await res.json();
+    const items = d.items || [];
+    const el = document.getElementById('notesList');
+    if (!items.length) {
+      el.innerHTML = `<span class="muted small">暂无笔记，点击手牌对比后点「记入纠错本」保存。</span>`;
+      return;
+    }
+    el.innerHTML = items.map(n => `
+      <div class="note-row">
+        <div style="min-width:0;">
+          <div><b>${esc(n.ts)}</b> · <span style="color:#93c5fd;">${esc(n.hand_mpsz)}</span> · AI <b>${esc(n.ai_cut)}</b> vs 我 <b>${esc(n.user_cut)}</b></div>
+          <div class="muted">${esc(n.summary)}</div>
+          ${n.user_note ? `<div style="color:var(--ok);">✍ ${esc(n.user_note)}</div>` : ''}
+        </div>
+        <button class="btn-sec btn-sm" onclick="deleteStudyNote('${esc(n.id)}')">删</button>
+      </div>`).join('');
+  } catch (e) {}
+}
+
+async function deleteStudyNote(id) {
+  await fetch('/api/study_notes/delete', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ id }),
+  });
+  loadStudyNotes();
+}
+
+async function ensureLearningRef() {
+  if (learningRefCache) {
+    renderYakuGuide();
+    return;
+  }
+  try {
+    const res = await fetch('/api/learning_ref', { cache: 'force-cache' });
+    learningRefCache = await res.json();
+    const stWrap = document.getElementById('scoreTableWrap');
+    stWrap.innerHTML = `<table><thead><tr><th>番数</th><th>20符</th><th>25符</th><th>30符</th><th>40符</th><th>50符</th></tr></thead><tbody>` +
+      (learningRefCache.score_table || []).map(r => `<tr><td><b>${esc(r.tier)}</b></td><td>${esc(r.f20)}</td><td>${esc(r.f25)}</td><td>${esc(r.f30)}</td><td>${esc(r.f40)}</td><td>${esc(r.f50)}</td></tr>`).join('') +
+      `</tbody></table>`;
+    document.getElementById('mistakesWrap').innerHTML = (learningRefCache.common_mistakes || []).map(m =>
+      `<div class="mistake-card"><b>${esc(m.title)}：</b>${esc(m.desc)}</div>`
+    ).join('');
+    renderYakuGuide();
+  } catch (e) {}
+}
+
+function renderYakuGuide() {
+  if (!learningRefCache) return;
+  const activeIds = new Set((currentData?.yaku_directions || []).map(x => {
+    if (x.id.startsWith('yakuhai')) return 'yakuhai';
+    return x.id;
+  }));
+  const wrap = document.getElementById('yakuGuideWrap');
+  wrap.innerHTML = `<table><thead><tr><th>番数</th><th>役种</th><th>副露</th><th>条件与记忆口诀</th></tr></thead><tbody>` +
+    (learningRefCache.yaku_guide || []).map(y => `<tr class="${activeIds.has(y.id) ? 'hl' : ''}">
+      <td><b>${esc(y.han)}</b></td>
+      <td><b>${esc(y.name)}</b></td>
+      <td>${esc(y.open)}</td>
+      <td>${esc(y.rule)}<br><span class="muted">${esc(y.tip)}</span></td>
+    </tr>`).join('') +
+    `</tbody></table>`;
+}
+
+async function runScoreSim(silent = false) {
+  let winCode = document.getElementById('simWinCode').value.trim().toLowerCase();
+  if (!winCode && currentData?.waiting_info?.wait_detail?.details?.length) {
+    winCode = currentData.waiting_info.wait_detail.details[0].code;
+    document.getElementById('simWinCode').value = winCode;
+  }
+  const payload = {
+    win_code: winCode,
+    discard_first: activeWaitDiscardCode,
+    is_tsumo: document.getElementById('simTsumo').checked,
+    is_riichi: document.getElementById('simRiichi').checked,
+    is_ippatsu: document.getElementById('simIppatsu').checked,
+  };
+  if (viewMode === 'review' && reviewCtx) Object.assign(payload, reviewCtx);
+  const el = document.getElementById('simResult');
+  try {
+    const res = await fetch('/api/score_sim', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const d = await res.json();
+    if (!d.ok) {
+      if (!silent) el.innerHTML = `<span class="small" style="color:var(--warn);">${esc(d.error || '无法计算')}</span>`;
+      return;
+    }
+    const sc = d.score;
+    if (!sc.has_yaku) {
+      el.innerHTML = `<b style="color:var(--err);">胡 ${esc(d.win_code)}：无役！</b><div class="small muted">${esc(sc.warning)}</div><div class="small muted">符数参考: ${(sc.fu_items || []).join(' + ')} → ${sc.fu}符</div>`;
+      return;
+    }
+    const yStr = (sc.yaku || []).map(y => `${esc(y.name)}(${y.han})`).join(' + ');
+    el.innerHTML = `
+      <div style="font-size:13px;font-weight:800;color:var(--ok);">胡 ${esc(d.win_code)} → ${esc(sc.points_label)}</div>
+      <div class="small" style="margin-top:3px;"><b>番数 (${sc.han}番):</b> ${yStr}</div>
+      <div class="small" style="margin-top:2px;"><b>符数 (${sc.fu}符):</b> ${(sc.fu_items || []).join(' · ')}</div>
+      ${sc.melds_partial ? `<div class="small" style="color:var(--warn);">注：未知具体副露牌面，仅按立牌估算。</div>` : ''}
+    `;
+  } catch (e) {
+    if (!silent) el.innerHTML = `<span class="small" style="color:var(--err);">算番失败</span>`;
+  }
+}
+
+async function loadPreset(hand, dora, vis) {
+  document.getElementById('pracHand').value = hand;
+  document.getElementById('pracDora').value = dora;
+  document.getElementById('pracVis').value = vis;
+  await runCustomPractice();
+}
+
+async function runCustomPractice(extraDiscards = null) {
+  const hand = document.getElementById('pracHand').value.trim();
+  const dora = document.getElementById('pracDora').value.trim();
+  const vis = document.getElementById('pracVis').value.trim();
+  const msg = document.getElementById('pracMsg');
+  msg.textContent = '分析中...';
+  const payload = {
+    hand_mpsz: hand,
+    dora,
+    visible: vis,
+    round_wind: parseInt(document.getElementById('ctxRoundWind').value, 10),
+    seat_wind: parseInt(document.getElementById('ctxSeatWind').value, 10),
+  };
+  if (extraDiscards) payload.auto_discards = extraDiscards;
+  try {
+    const res = await fetch('/api/analyze_hand', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const d = await res.json();
+    if (!d.ok) {
+      msg.textContent = d.error || '分析失败';
+      return;
+    }
+    msg.textContent = '已载入分析！上方卡片已切换，可点任意手牌对比 AI';
+    viewMode = 'review';
+    reviewCtx = payload;
+    selectedCompareCode = '';
+    activeWaitDetailOverride = null;
+    document.getElementById('modeBadge').style.display = 'inline-flex';
+    document.getElementById('reviewBanner').classList.add('show');
+    document.getElementById('reviewBannerText').textContent = `复盘/练习模式：${d.hand_mpsz}（副露 ${d.open_melds}，后台监控仍在运行）`;
+    document.getElementById('previewCard').style.display = 'none';
+    renderAll(d);
+    if (d.waiting_info?.wait_detail?.details?.length) {
+      document.getElementById('simWinCode').value = d.waiting_info.wait_detail.details[0].code;
+    } else if (d.advices?.[0]?.wait_detail?.details?.length) {
+      document.getElementById('simWinCode').value = d.advices[0].wait_detail.details[0].code;
+    } else {
+      document.getElementById('simWinCode').value = '';
+    }
+  } catch (e) {
+    msg.textContent = '请求失败';
+  }
+}
+
+function exitReviewMode() {
+  viewMode = 'live';
+  reviewCtx = null;
+  selectedCompareCode = '';
+  activeWaitDetailOverride = null;
+  document.getElementById('modeBadge').style.display = 'none';
+  document.getElementById('reviewBanner').classList.remove('show');
+  document.getElementById('previewCard').style.display = 'block';
+  refreshState();
+}
+
+async function loadHistoryLogs() {
+  const el = document.getElementById('histList');
+  try {
+    const res = await fetch('/api/history_logs', { cache: 'no-store' });
+    const d = await res.json();
+    const items = (d.items || []).filter(it => {
+      const firstCode = it.advices?.[0]?.tile_code || '';
+      return !String(firstCode).startsWith('CALL:');
+    });
+    if (!items.length) {
+      el.innerHTML = `<span class="muted small">暂无对局记录</span>`;
+      return;
+    }
+    window._histItems = items;
+    el.innerHTML = items.map((it, idx) => {
+      const act = it.advices?.[0]
+        ? `切 ${it.advices[0].tile_cn}(${it.advices[0].tile_code})`
+        : (it.waiting_info?.is_tenpai ? `听牌 ${it.waiting_info.ukeire_count}枚` : `${it.waiting_info?.shanten ?? '?'}向听`);
+      const tm = (it.ts || '').slice(5, 19).replace('T', ' ');
+      return `<div class="hist-item" onclick="loadHistoryItem(${idx})">
+        <span><b>${esc(tm)}</b> · <span style="color:#93c5fd;">${esc(it.hand_mpsz)}</span></span>
+        <span class="small muted">${esc(act)}</span>
+      </div>`;
+    }).join('');
+  } catch (e) {
+    el.innerHTML = `<span class="muted small">加载失败</span>`;
+  }
+}
+
+function loadHistoryItem(idx) {
+  const it = (window._histItems || [])[idx];
+  if (!it) return;
+  const doraIds = it.dora_indicators || [];
+  document.getElementById('pracHand').value = it.hand_mpsz || '';
+  document.getElementById('pracDora').value = '';
+  document.getElementById('pracVis').value = '';
+  const payload = {
+    hand_mpsz: it.hand_mpsz,
+    dora: doraIds,
+    melds: it.open_melds ?? 'auto',
+    auto_discards: it.auto_discards || null,
+    round_wind: parseInt(document.getElementById('ctxRoundWind').value, 10),
+    seat_wind: parseInt(document.getElementById('ctxSeatWind').value, 10),
+  };
+  fetch('/api/analyze_hand', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  }).then(r => r.json()).then(d => {
+    if (!d.ok) {
+      document.getElementById('pracMsg').textContent = d.error || '加载失败';
+      return;
+    }
+    viewMode = 'review';
+    reviewCtx = payload;
+    selectedCompareCode = '';
+    activeWaitDetailOverride = null;
+    document.getElementById('modeBadge').style.display = 'inline-flex';
+    document.getElementById('reviewBanner').classList.add('show');
+    document.getElementById('reviewBannerText').textContent = `复盘 ${(it.ts || '').slice(11, 19)}：${d.hand_mpsz}（副露 ${d.open_melds}）`;
+    document.getElementById('previewCard').style.display = 'none';
+    renderAll(d);
+    document.getElementById('pracMsg').textContent = '已载入该局！可点任意手牌对比 AI 或在【算番图鉴】模拟符数';
+  });
+}
+
+async function refreshState() {
+  try {
+    const res = await fetch('/api/state', { cache: 'no-store' });
+    const d = await res.json();
+    document.getElementById('statusText').textContent = d.status_label || '监控中';
+    const badge = document.getElementById('statusBadge');
+    badge.className = 'badge' + (d.status_label === '采集异常' ? ' err' : (d.is_held ? ' warn' : ''));
+    const winLabel = d.window_title
+      ? `已锁定: ${d.window_title} (${d.window_size || ''})`
+      : `回退全屏 (${d.window_size || '检测中'})`;
+    document.getElementById('winInfo').textContent = winLabel;
+    document.getElementById('tmplCount').textContent = `已存模板: ${d.template_count}/37`;
+    const confStr = d.avg_conf > 0 ? ` | 置信: ${Math.round(d.avg_conf * 100)}%` : '';
+    document.getElementById('slotStats').textContent = `切分: ${d.slot_count} | 已认: ${d.detected_count}${confStr}`;
+
+    if (!roiInitialized && d.hand_roi) {
+      roiInitialized = true;
+      syncRoiSliders(d.hand_roi);
+    }
+    if (d.frame_count !== lastFrame) {
+      lastFrame = d.frame_count;
+      if (viewMode === 'live') {
+        document.getElementById('handImg').src = `/api/hand.jpg?f=${lastFrame}`;
+      }
+    }
+    if (viewMode === 'live') {
+      if (currentData && currentData.hand_mpsz !== d.hand_mpsz) {
+        selectedCompareCode = '';
+        activeWaitDetailOverride = null;
+      }
+      renderAll(d);
+    }
+  } catch (e) {
+    document.getElementById('statusText').textContent = '后端未连接';
+    document.getElementById('statusBadge').className = 'badge err';
+  }
+}
+
+function syncRoiSliders(roi) {
+  if (!roi || roi.length !== 4) return;
+  ['roiX', 'roiY', 'roiW', 'roiH'].forEach((id, i) => {
+    document.getElementById(id).value = roi[i];
+    document.getElementById(id + 'Val').textContent = Number(roi[i]).toFixed(3);
+  });
+}
+async function refreshWindowPreview() {
+  document.getElementById('winImg').src = `/api/window.jpg?t=${Date.now()}`;
+}
+async function autoLocateRoi() {
+  const msg = document.getElementById('roiMsg');
+  msg.textContent = '正在定位...';
+  const res = await fetch('/api/auto_roi', { method: 'POST' });
+  const d = await res.json();
+  if (d.ok) {
+    syncRoiSliders(d.roi);
+    msg.textContent = `已定位 (${d.slot_count} 张牌)`;
+    refreshWindowPreview();
+  } else {
+    msg.textContent = d.error || '未定位到手牌区';
+  }
+}
+function scheduleSetRoi() {
+  const roi = ['roiX', 'roiY', 'roiW', 'roiH'].map(id => parseFloat(document.getElementById(id).value));
+  syncRoiSliders(roi);
+  clearTimeout(roiTimer);
+  roiTimer = setTimeout(async () => {
+    await fetch('/api/set_roi', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ roi }),
+    });
+    refreshWindowPreview();
+  }, 150);
+}
+async function applyContext() {
+  const msg = document.getElementById('ctxMsg');
+  const payload = {
+    dora: document.getElementById('ctxDora').value.trim(),
+    melds: document.getElementById('ctxMelds').value,
+    round_wind: parseInt(document.getElementById('ctxRoundWind').value, 10),
+    seat_wind: parseInt(document.getElementById('ctxSeatWind').value, 10),
+    visible: document.getElementById('ctxVisible').value.trim(),
+  };
+  const res = await fetch('/api/context', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  const d = await res.json();
+  msg.textContent = d.ok ? '已应用场况' : (d.error || '参数无效');
+  refreshState();
+}
+
+function parseQuickCodes(str) {
+  const s = (str || '').replace(/\s+/g, '').toLowerCase();
+  const out = [];
+  let buf = [];
+  for (const ch of s) {
+    if (ch >= '0' && ch <= '9') buf.push(ch);
+    else if ('mpsz'.includes(ch)) {
+      for (const d of buf) out.push(d + ch);
+      buf = [];
+    }
+  }
+  return out;
+}
+function applyQuickLine() {
+  const codes = parseQuickCodes(document.getElementById('quickLine').value);
+  if (!frozenSlots.length) {
+    document.getElementById('saveMsg').textContent = '请先点「1. 抓取手牌切片」 ';
+    return;
+  }
+  codes.forEach((c, idx) => {
+    const inp = document.getElementById(`slot_code_${idx}`);
+    if (inp) inp.value = c;
+  });
+  document.getElementById('saveMsg').textContent = `已填入 ${Math.min(codes.length, frozenSlots.length)} 张，请点「2. 一键保存并生效」 `;
+}
+function onSlotInputChange(idx) {
+  const srcEl = document.getElementById(`slot_code_${idx}`);
+  if (!srcEl) return;
+  const val = srcEl.value.trim().toLowerCase();
+  if (!/^[0-9][mpsz]$/.test(val)) return;
+  for (const [i, j] of similarGroups) {
+    const other = (i === idx) ? j : ((j === idx) ? i : -1);
+    if (other >= 0) {
+      const inp = document.getElementById(`slot_code_${other}`);
+      if (inp && !inp.value.trim()) inp.value = val;
+    }
+  }
+}
+function applySlotFilter() {
+  const onlyUnknown = document.getElementById('onlyUnknownChk').checked;
+  frozenSlots.forEach((s, idx) => {
+    const el = document.getElementById(`slot_item_${idx}`);
+    if (el) el.classList.toggle('hidden', onlyUnknown && !!s.code);
+  });
+}
+function renderSlots(slots, simGroups) {
+  frozenSlots = slots || [];
+  similarGroups = simGroups || [];
+  const grid = document.getElementById('slotGrid');
+  if (!frozenSlots.length) { grid.innerHTML = ''; return; }
+  grid.innerHTML = frozenSlots.map((s, idx) => {
+    const pct = s.best_score ? Math.round(s.best_score * 100) : 0;
+    const meta = s.code ? `${s.code} ${pct}%` : (s.best_guess ? `猜:${s.best_guess} ${pct}%` : '未识别');
+    return `<div class="slot-item ${s.code ? '' : 'unknown'}" id="slot_item_${idx}">
+      <img src="data:image/png;base64,${s.b64}" />
+      <div class="${s.code ? 'slot-meta' : 'slot-meta low'}">${esc(meta)}</div>
+      <input type="text" id="slot_code_${idx}" value="${esc(s.code || '')}" placeholder="${esc(s.best_guess ? '猜:' + s.best_guess : '4m')}" onchange="onSlotInputChange(${idx})" />
+    </div>`;
+  }).join('');
+  applySlotFilter();
+}
+async function grabSlots() {
+  const msgEl = document.getElementById('saveMsg');
+  msgEl.textContent = '正在抓取... ';
+  const res = await fetch('/api/grab_slots', { cache: 'no-store' });
+  const d = await res.json();
+  frozenSnapshotId = d.snapshot_id ?? null;
+  renderSlots(d.slots || [], d.similar_groups || []);
+  msgEl.textContent = (d.slots || []).length ? `已切出 ${d.slots.length} 张牌，填代码后点「2. 一键保存并生效」 ` : '暂未缓存到手牌 ';
+}
+async function saveLabels() {
+  const msgEl = document.getElementById('saveMsg');
+  const items = [];
+  frozenSlots.forEach((s, idx) => {
+    const val = (document.getElementById(`slot_code_${idx}`)?.value || '').trim().toLowerCase();
+    if (val) items.push({ index: idx, code: val });
+  });
+  if (!items.length) { msgEl.textContent = '请至少填写一张牌的代码 '; return; }
+  const res = await fetch('/api/save_templates', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ items, snapshot_id: frozenSnapshotId }),
+  });
+  const d = await res.json();
+  if (d.ok) {
+    msgEl.textContent = `已保存 ${d.saved} 张（共 ${d.total}/37 种），已重算推荐！ `;
+    if (d.slots) renderSlots(d.slots, similarGroups);
+    if (document.getElementById('tmplDetails').open) loadTemplateGallery();
+  } else {
+    msgEl.textContent = (d.error || '保存失败') + ' ';
+  }
+  refreshState();
+}
+async function loadTemplateGallery() {
+  const res = await fetch('/api/templates', { cache: 'no-store' });
+  const d = await res.json();
+  document.getElementById('tmplGrid').innerHTML = (d.templates || []).map(t => `
+    <div class="tmpl-cell ${t.count > 0 ? 'has' : ''}">
+      ${t.count > 0 ? `<button class="tmpl-del" title="删除 ${t.code}" onclick="deleteTemplate('${t.code}')">×</button>` : ''}
+      ${t.b64 ? `<img src="data:image/png;base64,${t.b64}" />` : `<div class="empty">缺</div>`}
+      <div>${esc(t.code)}</div>
+      ${t.count > 1 ? `<div class="cnt">×${t.count}</div>` : ''}
+    </div>`).join('');
+}
+async function deleteTemplate(code) {
+  const res = await fetch('/api/delete_template', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ code }),
+  });
+  const d = await res.json();
+  document.getElementById('saveMsg').textContent = d.ok ? `已删除 ${code}（剩余 ${d.total}/37） ` : '删除失败 ';
+  loadTemplateGallery();
+  refreshState();
+}
+
+document.addEventListener('paste', async (ev) => {
+  const items = ev.clipboardData?.items || [];
+  for (const item of items) {
+    if (item.type.startsWith('image/')) {
+      const blob = item.getAsFile();
+      const reader = new FileReader();
+      reader.onload = async () => {
+        switchTab('tools');
+        const msgEl = document.getElementById('saveMsg');
+        msgEl.textContent = '正在解析粘贴的截图... ';
+        const res = await fetch('/api/upload_screenshot', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ data_url: reader.result }),
+        });
+        const d = await res.json();
+        frozenSnapshotId = d.snapshot_id ?? null;
+        renderSlots(d.slots || [], d.similar_groups || []);
+        if (d.auto_roi) syncRoiSliders(d.auto_roi);
+        if ((d.slots || []).length) {
+          msgEl.textContent = `已切出 ${d.slots.length} 张牌。${d.message || ''} `;
+          viewMode = 'live';
+          renderAll(d);
+        } else {
+          msgEl.textContent = '截图中未找到手牌区 ';
+        }
+      };
+      reader.readAsDataURL(blob);
+      break;
+    }
+  }
+});
+
+loadStudyNotes();
+refreshState();
+setInterval(refreshState, 900);
+</script>
+</body>
+</html>

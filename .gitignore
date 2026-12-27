@@ -1,0 +1,55 @@
+# Byte-compiled / optimized / DLL files
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Testing / coverage / linting caches
+.pytest_cache/
+.coverage
+htmlcov/
+.ruff_cache/
+.mypy_cache/
+
+# Packaging / PyInstaller outputs
+build/
+dist/
+*.egg-info/
+*.manifest
+*.spec
+!packaging/riichi_assistant.spec
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# IDE / OS metadata
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
+*.swp
+*.swo
+
+# Secrets & local environment overrides
+.env
+.env.*
+*.pem
+*.key
+
+# Runtime logs, screenshots, session data & personal study notes
+data/
+*.log
+*.jsonl
+latest_frame.png
+debug_*.png
+tmp_*
+
+# Git worktrees if created inside repository root
+.worktrees/
+
+# Optional: uncomment below before pushing to a strictly asset-free public repo
+# (users can capture their own templates with start_monitor.bat)
+# assets/templates/*.png
+# assets/buttons/*.png

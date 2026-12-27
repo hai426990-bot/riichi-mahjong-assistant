@@ -1,0 +1,46 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "riichi-mahjong-assistant"
+version = "1.0.0"
+description = "Read-only Riichi Mahjong (Mahjong Soul / Edge) screen-capture analysis, overlay, and learning workbench."
+readme = "README.md"
+license = { file = "LICENSE" }
+requires-python = ">=3.10"
+keywords = ["mahjong", "riichi-mahjong", "majsoul", "screen-capture", "assistant", "shanten", "yaku"]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Environment :: Win32 (MS Windows)",
+  "Intended Audience :: End Users/Desktop",
+  "License :: OSI Approved :: MIT License",
+  "Operating System :: Microsoft :: Windows",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Topic :: Games/Entertainment :: Board Games",
+]
+dependencies = [
+  "mss>=9.0.1",
+  "Pillow>=10.3.0",
+  "numpy>=1.26.0",
+]
+
+[project.optional-dependencies]
+overlay = ["PySide6>=6.7.0"]
+tools = ["opencv-python>=4.10.0"]
+dev = [
+  "pyinstaller>=6.10.0",
+  "ruff>=0.8.0",
+]
+
+[tool.ruff]
+line-length = 120
+target-version = "py310"
+exclude = ["data", "build", "dist", "__pycache__"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W"]
+ignore = ["E501"]
