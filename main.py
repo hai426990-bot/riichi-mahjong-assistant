@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 from pathlib import Path
 from typing import Dict
 
@@ -137,6 +138,14 @@ def run_live_mode(cfg: Dict, engine: RiichiHeqieEngine) -> None:
 
 
 def main() -> None:
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if callable(reconfigure):
+            try:
+                reconfigure(encoding="utf-8", errors="replace")
+            except Exception:
+                pass
+
     parser = argparse.ArgumentParser(description="日本立直麻将实时截屏辅助")
     parser.add_argument("--hand", help="命令行何切测试，例如: 123m456p789s11223z")
     parser.add_argument("--dora", default="", help="宝牌指示牌 (MPSZ)，例如: 4p")
