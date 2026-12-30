@@ -5,6 +5,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.1] - 2026-12-30
+
+### Changed
+- **Strategy Quality Upgrade (`src/engine/riichi_shanten.py`)**:
+  - Added `_calc_open_yaku_viability()` and Tanyao-only ukeire filtering (including `tanyao_only` 2-step lookahead) so open hands no longer chase fake no-yaku draws (`L401`, `L405`–`L417`, `L145`) or sacrifice shapes to keep yaku-destroying terminal/honor doras (`切无役宝牌`).
+  - Strengthened open-hand live Yakuhai pair retention (`-45.0`) and prevented throwing away doras in `_best_post_call_cut()` for marginal wait gains (`L260`).
+  - Added menzen-preservation rules for Tanyao-only calls at `open_melds == 0`: skip `2+` shanten calls, require `>= 2` post-call doras + `>= 12` Tanyao draws (without cutting dora) for `2→1` shanten calls (`L399`, `L286`), and skip ultra-weak 0-dora `1→0` traps when closed 1-shanten is wide.
+  - Added unique-pair protection (`拆唯一雀头`, `L242`), stronger closed-hand Tanyao + dora synergy (`L276`), isolated tile preference tuning, tenpai wait-shape/expected-han scoring (`L383`), and explicit `建议立直` / `可默听/立直` tags on clean closed tenpai hands.
+  - Added 10 regression tests across `tests/test_calls.py` and `tests/test_yaku_learning.py` covering every real-game failure case from tonight's session log.
+
 ## [1.0.0] - 2026-12-30
 
 ### Fixed

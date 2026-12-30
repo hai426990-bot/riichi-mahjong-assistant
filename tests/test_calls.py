@@ -248,6 +248,42 @@ class TestCallDecisions(unittest.TestCase):
         self.assertFalse(dec.should_call)
         self.assertEqual(dec.action, "skip")
 
+    def test_real_log_399_skip_cheap_2_to_1_tanyao_chi(self) -> None:
+        # 真实日志 L399: 356m56p34567789s (0 宝牌, 2向听) 吃 4m 破门清仅断幺 -> 应跳过保门清
+        state = GameState.from_mpsz("356m56p34567789s", dora_str="2p")
+        tid_4m, _ = code_to_tile("4m")
+        dec = evaluate_call_decision(state, offered_actions=["chi"], claimed_tile=tid_4m)
+        self.assertFalse(dec.should_call)
+        self.assertEqual(dec.action, "skip")
+        self.assertIn("门清", dec.reason)
+
+    def test_real_log_286_skip_1dora_2_to_1_unlocated_chi(self) -> None:
+        # 真实日志 L286: 3458m445568p566s (仅 1 宝牌 5m) 未锁来牌吃 -> 应跳过保门清
+        state = GameState.from_mpsz("3458m445568p566s", dora_str="4m")
+        dec = evaluate_call_decision(state, offered_actions=["chi"], claimed_tile=None)
+        self.assertFalse(dec.should_call)
+        self.assertEqual(dec.action, "skip")
+
+    def test_high_value_2dora_tanyao_2_to_1_still_calls(self) -> None:
+        # 高打点断幺 (2 枚宝牌且断幺有效进张宽) 2→1 向听 -> 仍允许推荐吃
+        state = GameState.from_mpsz("356m56p34567789s", dora_str="4m")
+        tid_4m, _ = code_to_tile("4m")
+        # 指示牌 4m -> 5m 为宝牌；再加一张 5p 作为宝牌 (指示 4p) 确保 2 枚宝牌
+        state.dora_indicators.append(code_to_tile("4p")[0])
+        dec = evaluate_call_decision(state, offered_actions=["chi"], claimed_tile=tid_4m)
+        self.assertTrue(dec.should_call)
+        self.assertEqual(dec.action, "chi")
+
+    def test_real_log_260_post_call_cut_keeps_dora(self) -> None:
+        # 真实日志 L260: 24668m55678p567s (dora=6m×2) 吃 7m(6m+8m) 后必切 2m 保宝牌，不切 6m
+        state = GameState.from_mpsz("24668m55678p567s", dora_str="5m")
+        tid_7m, _ = code_to_tile("7m")
+        tid_2m, _ = code_to_tile("2m")
+        dec = evaluate_call_decision(state, offered_actions=["chi"], claimed_tile=tid_7m)
+        self.assertTrue(dec.should_call)
+        self.assertEqual(dec.action, "chi")
+        self.assertEqual(dec.best_discard_after, tid_2m)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -290,23 +290,78 @@ class TestYakuWaitAndLearning(unittest.TestCase):
             self.assertIn("牌局残牌统计表", web_monitor.HTML_PAGE)
 
     def test_real_log_145_open_hand_cuts_1s_over_5m(self) -> None:
-        # 真实日志 line 145: 5m23488p12367s + 已碰 222m -> 必须推荐切 1s 优于无役听牌的 5m
+        # 真实日志 line 145: 5m23488p12367s + 已碰 222m -> 1s 必须排第 1，且 5m 标副露无役
         counts, _ = parse_mpsz("5m23488p12367s")
         tid_2m, _ = code_to_tile("2m")
         st_full = GameState(hand_counts=counts, melds=[Meld(kind="pon", tiles=[tid_2m] * 3)])
         adv_full = RiichiHeqieEngine().evaluate(st_full, top_k=14)
+        self.assertEqual(adv_full[0].tile_code, "1s")
         codes_full = [a.tile_code for a in adv_full]
         self.assertLess(codes_full.index("1s"), codes_full.index("5m"))
         adv_5m_full = next(a for a in adv_full if a.tile_code == "5m")
         self.assertIn("副露无役", adv_5m_full.tags)
 
-        # 副露未识别齐（空 tiles）时也应优先切 1s 优于无役陷阱的 5m
+        # 副露未识别齐（空 tiles）时 1s 也必须排第 1
         st_inc = GameState(hand_counts=counts, melds=[Meld(kind="pon", tiles=[])])
         adv_inc = RiichiHeqieEngine().evaluate(st_inc, top_k=14)
+        self.assertEqual(adv_inc[0].tile_code, "1s")
         codes_inc = [a.tile_code for a in adv_inc]
         self.assertLess(codes_inc.index("1s"), codes_inc.index("5m"))
         adv_5m_inc = next(a for a in adv_inc if a.tile_code == "5m")
         self.assertIn("副露无役", adv_5m_inc.tags)
+
+    def test_real_log_401_open_hand_cuts_9s_immediately(self) -> None:
+        # 真实日志 L401: 3m56p34567789s + [456m] -> 唯一保断幺的 9s 必须排第 1
+        counts, _ = parse_mpsz("3m56p34567789s")
+        st = GameState(hand_counts=counts, melds=[Meld(kind="chi", tiles=[3, 4, 5])], dora_indicators=[10])
+        advs = RiichiHeqieEngine().evaluate(st, top_k=5)
+        self.assertEqual(advs[0].tile_code, "9s")
+        self.assertIn("断幺", advs[0].tags)
+
+    def test_real_log_413_open_hand_cuts_dora_9s_over_breaking_ryanmen(self) -> None:
+        # 真实日志 L413: 56p344567789s + [456m] (9s 是宝牌) -> 必须切 9s 保断幺，不能拆 56p
+        counts, _ = parse_mpsz("56p344567789s")
+        st = GameState(
+            hand_counts=counts,
+            melds=[Meld(kind="chi", tiles=[3, 4, 5])],
+            dora_indicators=[10, 25],  # 25=8s -> 26=9s 为宝牌
+        )
+        advs = RiichiHeqieEngine().evaluate(st, top_k=5)
+        self.assertEqual(advs[0].tile_code, "9s")
+        self.assertIn("切无役宝牌", advs[0].tags)
+
+    def test_open_tanyao_prefers_45s_over_23s_excludes_terminal_draws(self) -> None:
+        # 副露断幺手比较保留 45s (3s/6s 全断幺) 与保留 23s (1s 无断幺)
+        counts, _ = parse_mpsz("2345s44m345p2p")
+        st = GameState(hand_counts=counts, melds=[Meld(kind="chi", tiles=[12, 13, 14])])
+        advs = RiichiHeqieEngine().evaluate(st, top_k=10)
+        codes = [a.tile_code for a in advs]
+        self.assertLess(codes.index("2s"), codes.index("5s"))
+
+    def test_real_log_242_keeps_unique_pair_77p(self) -> None:
+        # 真实日志 L242: 2468m27789p15679s -> 不得拆手里唯一雀头 77p，优先切孤张幺九 1s/9s
+        state = GameState.from_mpsz("2468m27789p15679s", dora_str="5m")
+        advs = RiichiHeqieEngine().evaluate(state, top_k=5)
+        self.assertNotEqual(advs[0].tile_code, "7p")
+        self.assertIn(advs[0].tile_code, ("1s", "9s"))
+        adv_7p = next((a for a in RiichiHeqieEngine().evaluate(state, top_k=14) if a.tile_code == "7p"), None)
+        self.assertIsNotNone(adv_7p)
+        assert adv_7p is not None
+        self.assertIn("拆唯一雀头", adv_7p.tags)
+
+    def test_real_log_383_prefers_terminal_shanpon_and_suggests_riichi(self) -> None:
+        # 真实日志 L383: 567m789p12368899s -> 切 6s (双碰 8s/9s) 优于切 8s (嵌张 7s)，且标注建议立直
+        state = GameState.from_mpsz("567m789p12368899s", dora_str="4s")
+        advs = RiichiHeqieEngine().evaluate(state, top_k=5)
+        self.assertEqual(advs[0].tile_code, "6s")
+        self.assertIn("建议立直", advs[0].tags)
+
+    def test_real_log_276_keeps_2dora_tanyao_cuts_9m(self) -> None:
+        # 真实日志 L276: 3459m445568p2066s (dora=4m + 0s) -> 切孤张 9m 保断幺+2宝牌
+        state = GameState.from_mpsz("3459m445568p2066s", dora_str="4m")
+        advs = RiichiHeqieEngine().evaluate(state, top_k=5)
+        self.assertEqual(advs[0].tile_code, "9m")
+        self.assertIn("断幺", advs[0].tags)
 
     def test_real_log_151_open_hand_no_yaku_blocks_false_tsumo(self) -> None:
         # 真实日志 line 151: 23488p123567s + 已碰 222m (shanten==-1 但无役!) -> 不得报自摸，应切 1s
