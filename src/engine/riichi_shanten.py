@@ -7,11 +7,19 @@ from functools import lru_cache
 from typing import Any, Dict, List, Optional, Tuple
 
 from src.engine.base import DiscardAdvice, MahjongEngine
-from src.engine.yaku_analyzer import analyze_waits_detail, analyze_yaku_directions
-from src.state import GameState
+from src.engine.yaku_analyzer import (
+    analyze_waits_detail,
+    analyze_yaku_directions,
+    score_winning_hand,
+)
+from src.state import GameState, Meld
 from src.tiles import TERMINALS_AND_HONORS, tile_to_cn, tile_to_code
 
 _AKA_BY_TILE_ID = {4: "0m", 13: "0p", 22: "0s"}
+
+
+def _are_self_melds_incomplete(melds: List[Meld], open_meld_count: int) -> bool:
+    return open_meld_count > 0 and sum(len(m.tiles) for m in melds) < 3 * open_meld_count
 
 
 @dataclass
@@ -451,20 +459,52 @@ class RiichiHeqieEngine(MahjongEngine):
         genbutsu = state.genbutsu_against_riichi()
         self_discards = set(state.discards.get("self", []))
 
-        # 先检查当前手牌是否已经自摸和牌
+        # 先检查当前手牌是否已经自摸和牌（副露手必须确认有役，避免 0 役假自摸）
+        self_melds_incomplete = _are_self_melds_incomplete(state.melds, open_melds)
+        meld_has_yaochu = any(t in TERMINALS_AND_HONORS for m in state.melds for t in m.tiles)
         current_shanten = calc_shanten(hand, open_melds=open_melds)
         if current_shanten == -1:
-            return [
-                DiscardAdvice(
-                    discard_tile=-1,
-                    shanten_after=-1,
-                    ukeire_count=0,
-                    score=9999.0,
-                    is_tsumo=True,
-                    tags=["自摸和牌"],
-                    reason="当前手牌已满足和牌形（确认有役即可和牌）",
-                )
-            ]
+            has_valid_tsumo = open_melds == 0
+            if not has_valid_tsumo:
+                for wt in range(34):
+                    if hand[wt] <= 0:
+                        continue
+                    sc = score_winning_hand(
+                        hand,
+                        wt,
+                        melds=state.melds,
+                        is_tsumo=True,
+                        is_riichi=False,
+                        round_wind=state.round_wind,
+                        seat_wind=state.seat_wind,
+                        dora_tiles=dora_tiles,
+                        aka_count=len(state.aka_in_hand),
+                    )
+                    if sc.has_yaku:
+                        has_valid_tsumo = True
+                        break
+            if has_valid_tsumo:
+                return [
+                    DiscardAdvice(
+                        discard_tile=-1,
+                        shanten_after=-1,
+                        ukeire_count=0,
+                        score=9999.0,
+                        is_tsumo=True,
+                        tags=["自摸和牌"],
+                        reason="当前手牌已满足和牌形（确认有役即可和牌）",
+                    )
+                ]
+
+        can_be_standing_tanyao = (
+            open_melds > 0
+            and self_melds_incomplete
+            and any(
+                all((hand[t] - (1 if t == d else 0)) == 0 for t in TERMINALS_AND_HONORS)
+                for d in range(34)
+                if hand[d] > 0
+            )
+        )
 
         candidates: List[DiscardAdvice] = []
         for tile_id in range(34):
@@ -478,7 +518,12 @@ class RiichiHeqieEngine(MahjongEngine):
             std_after = calc_shanten_standard(hand, open_melds=open_melds) if shanten_after == 0 else shanten_after
             chi_after = calc_shanten_chiitoitsu(hand) if (shanten_after == 0 and open_melds == 0) else 9
             kok_after = calc_shanten_kokushi(hand) if (shanten_after == 0 and open_melds == 0) else 9
-            is_tanyao = all(hand[t] == 0 for t in TERMINALS_AND_HONORS)
+            hand_has_yaochu_after = any(hand[t] > 0 for t in TERMINALS_AND_HONORS)
+            is_tanyao = (
+                (not meld_has_yaochu)
+                and (not self_melds_incomplete)
+                and (not hand_has_yaochu_after)
+            )
 
             good_wait_score = 0.0
             avg_tenpai_waits = 0.0
@@ -499,6 +544,7 @@ class RiichiHeqieEngine(MahjongEngine):
                     hand_counts=list(hand),
                     aka_in_hand=list(state.aka_in_hand),
                     melds=list(state.melds),
+                    opponent_melds=state.opponent_melds,
                     dora_indicators=list(state.dora_indicators),
                     discards=state.discards,
                     riichi_players=set(state.riichi_players),
@@ -559,23 +605,33 @@ class RiichiHeqieEngine(MahjongEngine):
 
             # 断幺九加分提示（听牌时严格核对每张待牌是否都保持断幺，避免把片和错标成纯断幺！）
             if shanten_after == 0 and wait_detail.get("details"):
+                yaku_live_waits = sum(
+                    d["remaining"] for d in wait_detail["details"]
+                    if d["ron_score"]["has_yaku"] or d["tsumo_score"]["has_yaku"]
+                )
                 if all_waits_tanyao:
                     score += 3.0
                     tags.append("断幺")
                 elif is_tanyao:
                     tags.append("片和断幺")
-                if is_katagari:
-                    tags.append("片和注意")
+                if all_no_yaku_damaten or (open_melds > 0 and yaku_live_waits == 0):
                     if open_melds > 0:
-                        score -= 10.0
-                elif all_no_yaku_damaten:
-                    if open_melds > 0:
-                        score -= 22.0
-                        tags.append("副露无役")
+                        if "副露无役" not in tags:
+                            tags.append("副露无役")
+                        if not self_melds_incomplete:
+                            score -= 1200.0
+                        elif can_be_standing_tanyao and hand_has_yaochu_after:
+                            score -= 1100.0
+                        else:
+                            score -= 40.0
                     else:
                         tags.append("默听无役")
+                elif is_katagari:
+                    tags.append("片和注意")
+                    if open_melds > 0:
+                        score -= (ukeire_cnt - yaku_live_waits) * 9.0 + 15.0
             elif is_tanyao:
-                score += 3.0
+                score += 30.0 if open_melds > 0 else 3.0
                 tags.append("断幺")
 
             # 立直现物安全标注
@@ -911,6 +967,8 @@ def _estimate_open_yaku_detail(
     round_wind: int,
     seat_wind: int,
     meld_tiles_list: Optional[List[int]] = None,
+    melds_incomplete: bool = False,
+    has_open_chi: bool = False,
 ) -> Tuple[bool, bool, str]:
     """
     区分“确定副露役”与“潜在役倾向”：
@@ -928,7 +986,9 @@ def _estimate_open_yaku_detail(
 
     # 2. 确定役：断幺九（全部可见手牌与本次鸣牌均为 2..8 数牌）
     if all(all_tiles[t] == 0 for t in TERMINALS_AND_HONORS):
-        return True, True, "断幺九"
+        if not melds_incomplete:
+            return True, True, "断幺九"
+        return False, True, "断幺九(待核对副露)"
 
     # 3. 确定役：清一色 / 混一色；潜在倾向：混一色倾向
     suit_totals = [
@@ -939,15 +999,19 @@ def _estimate_open_yaku_detail(
     honor_total = sum(all_tiles[27:34])
     non_zero_suits = sum(1 for c in suit_totals if c > 0)
     if non_zero_suits == 1 and honor_total == 0:
-        return True, True, "清一色"
+        if not melds_incomplete:
+            return True, True, "清一色"
+        return False, True, "清一色(待核对副露)"
     if non_zero_suits == 1 and honor_total > 0:
-        return True, True, "混一色"
+        if not melds_incomplete:
+            return True, True, "混一色"
+        return False, True, "混一色(待核对副露)"
     if max(suit_totals) + honor_total >= sum(all_tiles) - 1 and sum(all_tiles) >= 9:
         return False, True, "混一色倾向"
 
-    # 4. 潜在役倾向：对对和
+    # 4. 潜在役倾向：对对和（已吃顺子时绝不可能）
     pairs_or_trips = sum(1 for c in standing_counts if c >= 2)
-    if open_melds_after >= 2 and pairs_or_trips >= max(2, 4 - open_melds_after):
+    if (not has_open_chi) and open_melds_after >= 2 and pairs_or_trips >= max(2, 4 - open_melds_after):
         return False, True, "对对和倾向"
 
     # 5. 潜在役倾向：役牌对子（仍差 1 张碰出，不可当作已确定役！）
@@ -972,36 +1036,164 @@ def _estimate_open_yaku(
     return (confirmed or potential), hint
 
 
+def _evaluate_open_tenpai_yaku(
+    state: GameState,
+    standing_counts: List[int],
+    melds: List[Meld],
+    claimed_tile: Optional[int] = None,
+) -> Dict[str, Any]:
+    """
+    评估副露听牌后全部理论待牌的有役活张数、片和状态与可用役名。
+    注意：新增鸣牌的来牌应已包含在 melds 中（与 standing_counts 互补），
+    确保 post_state.visible_counts() 与模拟后的可见牌总数完全一致、不重复计数。
+    """
+    post_state = GameState(
+        hand_counts=list(standing_counts),
+        aka_in_hand=list(state.aka_in_hand),
+        melds=list(melds),
+        opponent_melds=state.opponent_melds,
+        dora_indicators=list(state.dora_indicators),
+        discards=state.discards,
+        riichi_players=set(state.riichi_players),
+        round_wind=state.round_wind,
+        seat_wind=state.seat_wind,
+        tiles_left=state.tiles_left,
+    )
+    all_waits = calc_all_tenpai_waits(list(standing_counts), open_melds=len(melds))
+    wd = analyze_waits_detail(post_state, all_waits)
+    details = wd.get("details", [])
+    yaku_live_waits = sum(
+        d["remaining"] for d in details
+        if d["ron_score"]["has_yaku"] or d["tsumo_score"]["has_yaku"]
+    )
+    ron_yaku_live_waits = sum(
+        d["remaining"] for d in details
+        if d["ron_score"]["has_yaku"]
+    )
+    has_any_yaku = any(
+        d["ron_score"]["has_yaku"] or d["tsumo_score"]["has_yaku"]
+        for d in details
+    )
+    is_katagari = bool(wd.get("is_katagari"))
+    all_no_yaku = (not has_any_yaku) or (yaku_live_waits == 0)
+    yaku_names: List[str] = []
+    seen_y: set = set()
+    for d in details:
+        for sc in (d["ron_score"], d["tsumo_score"]):
+            if not sc["has_yaku"]:
+                continue
+            for yn in sc.get("yaku_names", []):
+                if yn in ("宝牌", "赤宝牌") or yn in seen_y:
+                    continue
+                seen_y.add(yn)
+                yaku_names.append(yn)
+    ok_waits_cn = [d["cn"] for d in details if d["ron_score"]["has_yaku"]]
+    bad_waits_cn = [d["cn"] for d in details if not d["ron_score"]["has_yaku"]]
+    melds_partial = _are_self_melds_incomplete(melds, len(melds))
+    standing_tanyao_ok = (
+        all(standing_counts[t] == 0 for t in TERMINALS_AND_HONORS)
+        and all(t not in TERMINALS_AND_HONORS for m in melds for t in m.tiles)
+        and any(d["remaining"] > 0 and d["tile_id"] not in TERMINALS_AND_HONORS for d in details)
+    )
+    return {
+        "yaku_live_waits": yaku_live_waits,
+        "ron_yaku_live_waits": ron_yaku_live_waits,
+        "has_any_yaku": has_any_yaku,
+        "is_katagari": is_katagari,
+        "all_no_yaku": all_no_yaku,
+        "yaku_names": yaku_names,
+        "ok_waits_cn": ok_waits_cn,
+        "bad_waits_cn": bad_waits_cn,
+        "melds_partial": melds_partial,
+        "standing_tanyao_ok": standing_tanyao_ok,
+    }
+
+
 def _best_post_call_cut(
     standing_after: List[int],
     visible_after: List[int],
     open_melds_after: int,
     forbidden_discards: Optional[set] = None,
     dora_tiles: Optional[set] = None,
+    state: Optional[GameState] = None,
+    new_meld: Optional[Meld] = None,
+    claimed_tile: Optional[int] = None,
 ) -> Tuple[int, int, Optional[int]]:
     """
-    模拟吃/碰后执行合法最优切牌（严格排除食替禁切牌 kuikae，并在同进张时优先保留宝牌）。
+    模拟吃/碰后执行合法最优切牌（严格排除食替禁切牌 kuikae，并优先保留有役/非片和切法与宝牌）。
     返回 (shanten_after_cut, ukeire_after_cut, best_discard_tile)。
     """
     blocked = forbidden_discards or set()
     doras = dora_tiles or set()
-    best_key: Optional[Tuple[int, int, int, int]] = None
+    use_yaku = state is not None and new_meld is not None
+    post_melds: List[Meld] = []
+    all_meld_tiles: List[int] = []
+    melds_inc = False
+    has_chi = False
+    if use_yaku:
+        assert state is not None and new_meld is not None
+        post_melds = list(state.melds) + [new_meld]
+        all_meld_tiles = [t for m in post_melds for t in m.tiles]
+        melds_inc = _are_self_melds_incomplete(post_melds, len(post_melds))
+        has_chi = any(m.kind == "chi" for m in post_melds)
+
+    best_key: Optional[Tuple[int, ...]] = None
     best_cut: Optional[int] = None
+    best_actual: Tuple[int, int] = (8, 0)
     for d in range(34):
         if standing_after[d] <= 0 or d in blocked:
             continue
         standing_after[d] -= 1
         s, u, _ = calc_ukeire(standing_after, visible_after, open_melds=open_melds_after)
-        standing_after[d] += 1
         is_dora = 1 if d in doras else 0
-        # 越小越优：(向听升序, -进张降序, 是否切宝牌升序, 牌id升序)
-        key = (s, -u, is_dora, d)
+        if use_yaku:
+            assert state is not None
+            y_conf, y_pot, _ = _estimate_open_yaku_detail(
+                standing_after,
+                open_melds_after,
+                state.round_wind,
+                state.seat_wind,
+                meld_tiles_list=all_meld_tiles,
+                melds_incomplete=melds_inc,
+                has_open_chi=has_chi,
+            )
+            if s == 0:
+                tenpai_eval = _evaluate_open_tenpai_yaku(
+                    state, standing_after, post_melds, claimed_tile=claimed_tile
+                )
+                if tenpai_eval["yaku_live_waits"] > 0:
+                    key = (
+                        0,
+                        0 if not tenpai_eval["is_katagari"] else 1,
+                        -tenpai_eval["yaku_live_waits"],
+                        -u,
+                        is_dora,
+                        d,
+                    )
+                elif not melds_inc:
+                    key = (1, 2, 0, -u, is_dora, d)
+                else:
+                    key = (
+                        0,
+                        2,
+                        0 if tenpai_eval["standing_tanyao_ok"] else 1,
+                        -u,
+                        is_dora,
+                        d,
+                    )
+            else:
+                key = (s, 0 if y_conf else (1 if y_pot else 2), 0, -u, is_dora, d)
+        else:
+            # 越小越优：(向听升序, -进张降序, 是否切宝牌升序, 牌id升序)
+            key = (s, -u, is_dora, d)
+        standing_after[d] += 1
         if best_key is None or key < best_key:
             best_key = key
             best_cut = d
+            best_actual = (s, u)
     if best_key is None:
         return 8, 0, None
-    return best_key[0], max(0, -best_key[1]), best_cut
+    return best_actual[0], max(0, best_actual[1]), best_cut
 
 
 def evaluate_call_decision(
@@ -1096,7 +1288,143 @@ def evaluate_call_decision(
     # 基准：不鸣牌（跳过）
     s_skip, u_skip, _ = calc_ukeire(list(hand), visible, open_melds=open_melds)
     dora_set = set(state.dora_tiles)
-    dora_count = sum(hand[d] for d in dora_set) + len(state.aka_in_hand)
+    existing_melds = list(state.melds)
+    existing_meld_tiles = [t for m in existing_melds for t in m.tiles]
+    skip_melds_inc = _are_self_melds_incomplete(existing_melds, open_melds)
+    skip_tenpai_eval = (
+        _evaluate_open_tenpai_yaku(state, hand, existing_melds)
+        if (s_skip == 0 and open_melds > 0)
+        else None
+    )
+    skip_yaku_live_waits = skip_tenpai_eval["yaku_live_waits"] if skip_tenpai_eval else 0
+    pre_all_known = list(hand)
+    for t in existing_meld_tiles:
+        pre_all_known[t] += 1
+    pre_tanyao_clean = all(pre_all_known[t] == 0 for t in TERMINALS_AND_HONORS)
+    pre_suit_totals = [
+        sum(pre_all_known[0:9]),
+        sum(pre_all_known[9:18]),
+        sum(pre_all_known[18:27]),
+    ]
+    pre_single_suit = sum(1 for c in pre_suit_totals if c > 0) == 1
+
+    def _should_recommend_call(
+        eval_hand: List[int],
+        new_meld: Meld,
+        s_after: int,
+        ct_tile: Optional[int] = None,
+    ) -> Tuple[bool, bool, str, str, str]:
+        post_melds = existing_melds + [new_meld]
+        all_meld_tiles = existing_meld_tiles + list(new_meld.tiles)
+        melds_inc = _are_self_melds_incomplete(post_melds, len(post_melds))
+        has_chi = any(m.kind == "chi" for m in post_melds)
+        y_conf, y_pot, yaku_hint = _estimate_open_yaku_detail(
+            eval_hand,
+            len(post_melds),
+            state.round_wind,
+            state.seat_wind,
+            meld_tiles_list=all_meld_tiles,
+            melds_incomplete=melds_inc,
+            has_open_chi=has_chi,
+        )
+        effective_y_conf = y_conf
+        tenpai_eval: Optional[Dict[str, Any]] = None
+        standing_tanyao_ok = False
+        if s_after == 0:
+            tenpai_eval = _evaluate_open_tenpai_yaku(
+                state, eval_hand, post_melds, claimed_tile=ct_tile
+            )
+            standing_tanyao_ok = bool(tenpai_eval["standing_tanyao_ok"])
+            if tenpai_eval["yaku_live_waits"] > 0:
+                effective_y_conf = True
+                if tenpai_eval["yaku_names"]:
+                    yaku_hint = "/".join(tenpai_eval["yaku_names"])
+                if tenpai_eval["is_katagari"] and tenpai_eval["ok_waits_cn"]:
+                    yaku_hint += f"(片和: 仅胡{'/'.join(tenpai_eval['ok_waits_cn'])}有役)"
+            else:
+                if (not melds_inc) or open_melds == 0:
+                    why = "破门清且听牌无役" if open_melds == 0 else "听牌但无役(或有役待牌已枯)"
+                    return False, False, yaku_hint, why, ""
+                if not standing_tanyao_ok:
+                    return False, False, yaku_hint, "已知牌无确定役，副露极易无役", ""
+
+        post_all_known = list(eval_hand)
+        for t in all_meld_tiles:
+            post_all_known[t] += 1
+        post_suit_totals = [
+            sum(post_all_known[0:9]),
+            sum(post_all_known[9:18]),
+            sum(post_all_known[18:27]),
+        ]
+        post_suits_cnt = sum(1 for c in post_suit_totals if c > 0)
+        breaks_existing_yaku = (
+            open_melds >= 1
+            and (not effective_y_conf)
+            and (
+                (pre_tanyao_clean and any(t in TERMINALS_AND_HONORS for t in new_meld.tiles))
+                or (pre_tanyao_clean and any(eval_hand[t] > 0 for t in TERMINALS_AND_HONORS))
+                or (pre_single_suit and post_suits_cnt >= 2)
+            )
+        )
+
+        if open_melds == 0:
+            advances = (
+                s_after < s_skip
+                or (
+                    s_after == 0
+                    and s_skip == 0
+                    and tenpai_eval is not None
+                    and tenpai_eval["yaku_live_waits"] > u_skip + 2
+                )
+            )
+            if effective_y_conf and advances:
+                return True, effective_y_conf, yaku_hint, "", ""
+            if s_after < s_skip and not effective_y_conf:
+                why = f"破门清且仅{yaku_hint}" if y_pot else f"破门清且{yaku_hint}"
+            elif not effective_y_conf:
+                why = f"破门清且未推进向听(仅{yaku_hint})" if y_pot else f"破门清且未推进向听({yaku_hint})"
+            else:
+                why = "未推进向听"
+            return False, effective_y_conf, yaku_hint, why, ""
+
+        # open_melds >= 1：优先检测摆脱死 0 役副露听牌的救援鸣牌
+        if (
+            s_skip == 0
+            and skip_yaku_live_waits == 0
+            and (not skip_melds_inc)
+            and (
+                (s_after == 0 and tenpai_eval is not None and tenpai_eval["yaku_live_waits"] > 0)
+                or (s_after == 1 and effective_y_conf)
+            )
+        ):
+            return True, effective_y_conf, yaku_hint, "", "摆脱无役听牌，转为有役"
+
+        # 不破坏现有副露役种
+        if breaks_existing_yaku:
+            return False, effective_y_conf, yaku_hint, "会破坏现有役种（如断幺九）导致无役", ""
+
+        # 常规副露手推进判定
+        if s_after == 0:
+            ok_yaku = tenpai_eval is not None and (
+                tenpai_eval["yaku_live_waits"] > 0
+                or (melds_inc and standing_tanyao_ok)
+            )
+            advances = (
+                s_after < s_skip
+                or (
+                    s_skip == 0
+                    and tenpai_eval is not None
+                    and tenpai_eval["yaku_live_waits"] > skip_yaku_live_waits + 2
+                )
+            )
+            if ok_yaku and advances:
+                return True, effective_y_conf, yaku_hint, "", ""
+            return False, effective_y_conf, yaku_hint, ("未推进向听" if ok_yaku else "听牌但无役(或有役待牌已枯)"), ""
+
+        if s_after < s_skip and (effective_y_conf or y_pot):
+            return True, effective_y_conf, yaku_hint, "", ""
+        why = "无明显役种" if (s_after < s_skip and not effective_y_conf and not y_pot) else "未推进向听"
+        return False, effective_y_conf, yaku_hint, why, ""
 
     best_option: Optional[CallDecision] = None
 
@@ -1120,34 +1448,31 @@ def evaluate_call_decision(
         sim_vis = list(visible)
         sim_vis[claimed_tile] += 1  # 他家打出的来牌变成可见牌
         kuikae_pon = {claimed_tile}
+        new_meld_pon = Meld(kind="pon", tiles=[claimed_tile, claimed_tile, claimed_tile])
         s_pon, u_pon, cut_pon = _best_post_call_cut(
             sim_hand,
             sim_vis,
             open_melds + 1,
             forbidden_discards=kuikae_pon,
             dora_tiles=dora_set,
+            state=state,
+            new_meld=new_meld_pon,
+            claimed_tile=claimed_tile,
         )
         eval_hand = list(sim_hand)
         if cut_pon is not None:
             eval_hand[cut_pon] -= 1
-        y_conf, y_pot, yaku_hint = _estimate_open_yaku_detail(
-            eval_hand,
-            open_melds + 1,
-            state.round_wind,
-            state.seat_wind,
-            meld_tiles_list=[claimed_tile, claimed_tile, claimed_tile],
+        should_pon, y_conf, yaku_hint, skip_why, rescue_note = _should_recommend_call(
+            eval_hand, new_meld_pon, s_pon, ct_tile=claimed_tile
         )
         t_cn = tile_to_cn(claimed_tile)
         t_code = tile_to_code(claimed_tile)
         cut_str = f"，后切 {tile_to_cn(cut_pon)}({tile_to_code(cut_pon)})" if cut_pon is not None else ""
         dora_tag = " · 含宝牌" if claimed_tile in dora_set else ""
-        should_pon = (
-            (s_pon < s_skip and (y_conf or open_melds >= 1 or (s_pon == 0 and (y_pot or dora_count >= 2))))
-            or (s_pon == 0 and s_skip == 0 and (y_conf or open_melds >= 1) and u_pon > u_skip + 2)
-        )
+        rescue_tag = f" · {rescue_note}" if rescue_note else ""
         cmp_str = f"跳过 {s_skip}向/{u_skip}枚 → 碰 {s_pon}向/{u_pon}枚"
         if should_pon:
-            reason = f"碰 {t_cn}({t_code}): {s_skip}→{s_pon}向听 · {yaku_hint}{dora_tag}{cut_str}"
+            reason = f"碰 {t_cn}({t_code}): {s_skip}→{s_pon}向听 · {yaku_hint}{rescue_tag}{dora_tag}{cut_str}"
             _consider(
                 CallDecision(
                     action="pon",
@@ -1168,11 +1493,7 @@ def evaluate_call_decision(
                 )
             )
         else:
-            if s_pon < s_skip and open_melds == 0 and not y_conf:
-                why = f"破门清且仅{yaku_hint}" if y_pot else f"破门清且{yaku_hint}"
-            else:
-                why = "未推进向听"
-            reason = f"碰 {t_cn}({t_code}): {s_skip}→{s_pon}向听，{why}，建议跳过"
+            reason = f"碰 {t_cn}({t_code}): {s_skip}→{s_pon}向听，{skip_why}，建议跳过"
             _consider(
                 CallDecision(
                     action="skip",
@@ -1217,31 +1538,28 @@ def evaluate_call_decision(
                 kuikae_chi.add(claimed_tile + 3)
             elif a == claimed_tile - 2 and b == claimed_tile - 1 and r >= 3:
                 kuikae_chi.add(claimed_tile - 3)
+            new_meld_chi = Meld(kind="chi", tiles=[a, b, claimed_tile])
             s_chi, u_chi, cut_chi = _best_post_call_cut(
                 sim_hand,
                 sim_vis,
                 open_melds + 1,
                 forbidden_discards=kuikae_chi,
                 dora_tiles=dora_set,
+                state=state,
+                new_meld=new_meld_chi,
+                claimed_tile=claimed_tile,
             )
             eval_hand = list(sim_hand)
             if cut_chi is not None:
                 eval_hand[cut_chi] -= 1
-            y_conf, y_pot, yaku_hint = _estimate_open_yaku_detail(
-                eval_hand,
-                open_melds + 1,
-                state.round_wind,
-                state.seat_wind,
-                meld_tiles_list=[a, b, claimed_tile],
+            should_chi, y_conf, yaku_hint, skip_why, rescue_note = _should_recommend_call(
+                eval_hand, new_meld_chi, s_chi, ct_tile=claimed_tile
             )
             t_cn = tile_to_cn(claimed_tile)
             combo_str = f"{tile_to_code(a)}+{tile_to_code(b)}"
             cut_str = f"，后切 {tile_to_cn(cut_chi)}({tile_to_code(cut_chi)})" if cut_chi is not None else ""
             dora_tag = " · 含宝牌" if claimed_tile in dora_set else ""
-            should_chi = (
-                (s_chi < s_skip and (y_conf or open_melds >= 1 or (s_chi == 0 and (y_pot or dora_count >= 2))))
-                or (s_chi == 0 and s_skip == 0 and (y_conf or open_melds >= 1) and u_chi > u_skip + 2)
-            )
+            rescue_tag = f" · {rescue_note}" if rescue_note else ""
             cmp_str = f"跳过 {s_skip}向/{u_skip}枚 → 吃({combo_str}) {s_chi}向/{u_chi}枚"
             if should_chi:
                 _consider(
@@ -1256,7 +1574,7 @@ def evaluate_call_decision(
                         ukeire_after=u_chi,
                         best_discard_after=cut_chi,
                         yaku_hint=yaku_hint,
-                        reason=f"吃 {t_cn}({combo_str}): {s_skip}→{s_chi}向听 · {yaku_hint}{dora_tag}{cut_str}",
+                        reason=f"吃 {t_cn}({combo_str}): {s_skip}→{s_chi}向听 · {yaku_hint}{rescue_tag}{dora_tag}{cut_str}",
                         combo_tiles=(a, b),
                         compare_summary=cmp_str,
                         yaku_confirmed=y_conf,
@@ -1264,10 +1582,6 @@ def evaluate_call_decision(
                     )
                 )
             else:
-                if s_chi < s_skip and open_melds == 0 and not y_conf:
-                    why = f"破门清且仅{yaku_hint}" if y_pot else f"破门清且{yaku_hint}"
-                else:
-                    why = "未推进向听"
                 _consider(
                     CallDecision(
                         action="skip",
@@ -1280,7 +1594,7 @@ def evaluate_call_decision(
                         ukeire_after=u_chi,
                         best_discard_after=cut_chi,
                         yaku_hint=yaku_hint,
-                        reason=f"吃 {t_cn}({combo_str}): {s_skip}→{s_chi}向听，{why}，建议跳过",
+                        reason=f"吃 {t_cn}({combo_str}): {s_skip}→{s_chi}向听，{skip_why}，建议跳过",
                         combo_tiles=(a, b),
                         compare_summary=cmp_str,
                         yaku_confirmed=y_conf,
@@ -1332,13 +1646,14 @@ def evaluate_call_decision(
         open_melds,
         state.round_wind,
         state.seat_wind,
-        meld_tiles_list=[t for m in state.melds for t in m.tiles],
+        meld_tiles_list=existing_meld_tiles,
+        melds_incomplete=skip_melds_inc,
+        has_open_chi=any(m.kind == "chi" for m in existing_melds),
     )
 
     # 未定位到高亮来牌时：不要只返回空洞的“跳过”，而是枚举手牌所有合法 吃/碰/杠 候选逐一推演！
     cand_options: List[Dict[str, Any]] = []
     if claimed_tile is None and any(a in kinds for a in ("pon", "chi", "kan", "unknown_call")):
-        existing_meld_tiles = [t for m in state.melds for t in m.tiles]
         if "pon" in kinds or "unknown_call" in kinds:
             for tid in range(34):
                 if hand[tid] < 2:
@@ -1347,19 +1662,22 @@ def evaluate_call_decision(
                 sim_h[tid] -= 2
                 sim_v = list(visible)
                 sim_v[tid] += 1
+                new_meld_p = Meld(kind="pon", tiles=[tid, tid, tid])
                 s_p, u_p, cut_p = _best_post_call_cut(
-                    sim_h, sim_v, open_melds + 1, forbidden_discards={tid}, dora_tiles=dora_set
+                    sim_h,
+                    sim_v,
+                    open_melds + 1,
+                    forbidden_discards={tid},
+                    dora_tiles=dora_set,
+                    state=state,
+                    new_meld=new_meld_p,
+                    claimed_tile=tid,
                 )
                 eval_h = list(sim_h)
                 if cut_p is not None:
                     eval_h[cut_p] -= 1
-                yc, yp, yh = _estimate_open_yaku_detail(
-                    eval_h, open_melds + 1, state.round_wind, state.seat_wind,
-                    meld_tiles_list=existing_meld_tiles + [tid, tid, tid],
-                )
-                rec_p = bool(
-                    (s_p < s_skip and (yc or open_melds >= 1 or (s_p == 0 and (yp or dora_count >= 2))))
-                    or (s_p == 0 and s_skip == 0 and (yc or open_melds >= 1) and u_p > u_skip + 2)
+                rec_p, yc, yh, _, _ = _should_recommend_call(
+                    eval_h, new_meld_p, s_p, ct_tile=tid
                 )
                 cand_options.append(
                     {
@@ -1405,19 +1723,22 @@ def evaluate_call_decision(
                         kuikae_c.add(tid + 3)
                     elif a == tid - 2 and b == tid - 1 and rr >= 3:
                         kuikae_c.add(tid - 3)
+                    new_meld_c = Meld(kind="chi", tiles=[a, b, tid])
                     s_c, u_c, cut_c = _best_post_call_cut(
-                        sim_h, sim_v, open_melds + 1, forbidden_discards=kuikae_c, dora_tiles=dora_set
+                        sim_h,
+                        sim_v,
+                        open_melds + 1,
+                        forbidden_discards=kuikae_c,
+                        dora_tiles=dora_set,
+                        state=state,
+                        new_meld=new_meld_c,
+                        claimed_tile=tid,
                     )
                     eval_h = list(sim_h)
                     if cut_c is not None:
                         eval_h[cut_c] -= 1
-                    yc, yp, yh = _estimate_open_yaku_detail(
-                        eval_h, open_melds + 1, state.round_wind, state.seat_wind,
-                        meld_tiles_list=existing_meld_tiles + [a, b, tid],
-                    )
-                    rec_c = bool(
-                        (s_c < s_skip and (yc or open_melds >= 1 or (s_c == 0 and (yp or dora_count >= 2))))
-                        or (s_c == 0 and s_skip == 0 and (yc or open_melds >= 1) and u_c > u_skip + 2)
+                    rec_c, yc, yh, _, _ = _should_recommend_call(
+                        eval_h, new_meld_c, s_c, ct_tile=tid
                     )
                     cand_options.append(
                         {

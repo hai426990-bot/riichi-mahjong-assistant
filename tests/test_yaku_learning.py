@@ -289,6 +289,49 @@ class TestYakuWaitAndLearning(unittest.TestCase):
             self.assertIn("立直麻将", web_monitor.HTML_PAGE)
             self.assertIn("牌局残牌统计表", web_monitor.HTML_PAGE)
 
+    def test_real_log_145_open_hand_cuts_1s_over_5m(self) -> None:
+        # 真实日志 line 145: 5m23488p12367s + 已碰 222m -> 必须推荐切 1s 优于无役听牌的 5m
+        counts, _ = parse_mpsz("5m23488p12367s")
+        tid_2m, _ = code_to_tile("2m")
+        st_full = GameState(hand_counts=counts, melds=[Meld(kind="pon", tiles=[tid_2m] * 3)])
+        adv_full = RiichiHeqieEngine().evaluate(st_full, top_k=14)
+        codes_full = [a.tile_code for a in adv_full]
+        self.assertLess(codes_full.index("1s"), codes_full.index("5m"))
+        adv_5m_full = next(a for a in adv_full if a.tile_code == "5m")
+        self.assertIn("副露无役", adv_5m_full.tags)
+
+        # 副露未识别齐（空 tiles）时也应优先切 1s 优于无役陷阱的 5m
+        st_inc = GameState(hand_counts=counts, melds=[Meld(kind="pon", tiles=[])])
+        adv_inc = RiichiHeqieEngine().evaluate(st_inc, top_k=14)
+        codes_inc = [a.tile_code for a in adv_inc]
+        self.assertLess(codes_inc.index("1s"), codes_inc.index("5m"))
+        adv_5m_inc = next(a for a in adv_inc if a.tile_code == "5m")
+        self.assertIn("副露无役", adv_5m_inc.tags)
+
+    def test_real_log_151_open_hand_no_yaku_blocks_false_tsumo(self) -> None:
+        # 真实日志 line 151: 23488p123567s + 已碰 222m (shanten==-1 但无役!) -> 不得报自摸，应切 1s
+        counts, _ = parse_mpsz("23488p123567s")
+        tid_2m, _ = code_to_tile("2m")
+        state = GameState(hand_counts=counts, melds=[Meld(kind="pon", tiles=[tid_2m] * 3)])
+        advs = RiichiHeqieEngine().evaluate(state, top_k=14)
+        self.assertFalse(advs[0].is_tsumo)
+        self.assertEqual(advs[0].tile_code, "1s")
+
+    def test_open_hand_valid_tsumo_still_returns_tsumo(self) -> None:
+        counts, _ = parse_mpsz("23488p234567s")
+        tid_2m, _ = code_to_tile("2m")
+        state = GameState(hand_counts=counts, melds=[Meld(kind="pon", tiles=[tid_2m] * 3)])
+        advs = RiichiHeqieEngine().evaluate(state, top_k=5)
+        self.assertTrue(advs[0].is_tsumo)
+
+    def test_open_hand_terminal_meld_never_tags_tanyao(self) -> None:
+        counts, _ = parse_mpsz("234m2345p678s")
+        tid_9m, _ = code_to_tile("9m")
+        state = GameState(hand_counts=counts, melds=[Meld(kind="pon", tiles=[tid_9m] * 3)])
+        advs = RiichiHeqieEngine().evaluate(state, top_k=14)
+        for adv in advs:
+            self.assertNotIn("断幺", adv.tags)
+
 
 if __name__ == "__main__":
     unittest.main()

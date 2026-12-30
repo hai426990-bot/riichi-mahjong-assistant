@@ -7,8 +7,8 @@ from pathlib import Path
 
 from src.call_detector import CallPromptDetector
 from src.engine.riichi_shanten import evaluate_call_decision
-from src.state import GameState
-from src.tiles import code_to_tile
+from src.state import GameState, Meld
+from src.tiles import code_to_tile, parse_mpsz
 
 
 class TestCallDecisions(unittest.TestCase):
@@ -143,6 +143,110 @@ class TestCallDecisions(unittest.TestCase):
         self.assertIn("chi", kinds)
         self.assertIn("skip", kinds)
         self.assertNotIn("pon", kinds)
+
+    def test_real_log_70_pon_2p_no_yaku_skipped(self) -> None:
+        # 真实日志 line 70/72: 6m2289p123456s11z, open=0, 碰 2p 听 7p 但无役 -> 必须跳过
+        state = GameState.from_mpsz("6m2289p123456s11z")
+        tid_2p, _ = code_to_tile("2p")
+        dec = evaluate_call_decision(state, offered_actions=["pon"], claimed_tile=tid_2p)
+        self.assertFalse(dec.should_call)
+        self.assertEqual(dec.action, "skip")
+        self.assertTrue("无役" in dec.reason or "破门清" in dec.reason, dec.reason)
+
+    def test_dora_is_not_yaku_cannot_call_into_no_yaku_tenpai(self) -> None:
+        # 门清 1 向听含 2 枚以上宝牌但无真实役种，碰 2p 进 0 向听仍必须跳过
+        state = GameState.from_mpsz("6m2289p123456s11z", dora_str="1s3s")
+        tid_2p, _ = code_to_tile("2p")
+        dec = evaluate_call_decision(state, offered_actions=["pon"], claimed_tile=tid_2p)
+        self.assertFalse(dec.should_call)
+        self.assertEqual(dec.action, "skip")
+
+    def test_real_log_79_rescue_yakuhai_pon(self) -> None:
+        # 真实日志 line 79: 89p123456s11z + 已碰 222p, 碰 1z(东/役牌) 摆脱无役听牌 -> 必须推荐碰
+        counts, _ = parse_mpsz("89p123456s11z")
+        state = GameState(
+            hand_counts=counts,
+            melds=[Meld(kind="pon", tiles=[code_to_tile("2p")[0]] * 3)],
+            round_wind=27,
+            seat_wind=27,
+        )
+        tid_1z, _ = code_to_tile("1z")
+        dec = evaluate_call_decision(state, offered_actions=["pon"], claimed_tile=tid_1z)
+        self.assertTrue(dec.should_call)
+        self.assertEqual(dec.action, "pon")
+
+    def test_open_hand_must_not_destroy_tanyao(self) -> None:
+        # 真实日志 line 143/149: 5m23488p2367s + 已碰 222m
+        counts, _ = parse_mpsz("5m23488p2367s")
+        tid_2m, _ = code_to_tile("2m")
+        tid_1s, _ = code_to_tile("1s")
+        tid_4s, _ = code_to_tile("4s")
+
+        st_full = GameState(hand_counts=counts, melds=[Meld(kind="pon", tiles=[tid_2m] * 3)])
+        dec_1s = evaluate_call_decision(st_full, offered_actions=["chi"], claimed_tile=tid_1s)
+        self.assertFalse(dec_1s.should_call)
+        self.assertEqual(dec_1s.action, "skip")
+
+        dec_4s = evaluate_call_decision(st_full, offered_actions=["chi"], claimed_tile=tid_4s)
+        self.assertTrue(dec_4s.should_call)
+        self.assertEqual(dec_4s.action, "chi")
+
+        # 副露牌面未识别齐（空 tiles 占位）时，吃 1s 仍必须跳过
+        st_inc = GameState(hand_counts=counts, melds=[Meld(kind="pon", tiles=[])])
+        dec_1s_inc = evaluate_call_decision(st_inc, offered_actions=["chi"], claimed_tile=tid_1s)
+        self.assertFalse(dec_1s_inc.should_call)
+        self.assertEqual(dec_1s_inc.action, "skip")
+
+    def test_existing_terminal_meld_blocks_false_tanyao_on_second_call(self) -> None:
+        # 立牌全中张但已有 123m 副露，吃 4p 绝不能误判为断幺九
+        counts, _ = parse_mpsz("234m23p567s23s")
+        tid_1m, _ = code_to_tile("1m")
+        tid_2m, _ = code_to_tile("2m")
+        tid_3m, _ = code_to_tile("3m")
+        state = GameState(
+            hand_counts=counts,
+            melds=[Meld(kind="chi", tiles=[tid_1m, tid_2m, tid_3m])],
+        )
+        tid_4p, _ = code_to_tile("4p")
+        dec = evaluate_call_decision(state, offered_actions=["chi"], claimed_tile=tid_4p)
+        self.assertFalse(dec.should_call)
+        self.assertEqual(dec.action, "skip")
+        self.assertNotIn("断幺九", dec.yaku_hint)
+
+    def test_post_call_cut_preserves_tanyao(self) -> None:
+        # 22m6789p2345s + [333m] 碰 2m 后，切 9p 保断幺(听 2s/5s)，切 6p 破断幺 -> 必切 9p
+        counts, _ = parse_mpsz("22m6789p2345s")
+        tid_3m, _ = code_to_tile("3m")
+        tid_2m, _ = code_to_tile("2m")
+        tid_9p, _ = code_to_tile("9p")
+        state = GameState(
+            hand_counts=counts,
+            melds=[Meld(kind="pon", tiles=[tid_3m] * 3)],
+        )
+        dec = evaluate_call_decision(state, offered_actions=["pon"], claimed_tile=tid_2m)
+        self.assertTrue(dec.should_call)
+        self.assertEqual(dec.action, "pon")
+        self.assertEqual(dec.best_discard_after, tid_9p)
+
+    def test_katagari_with_dead_yaku_wait_skipped(self) -> None:
+        # 副露断幺吃 4s 后听 1p(4)/4p(0)（4p 全部见空），唯一有役待牌已枯 -> 必须跳过
+        counts, _ = parse_mpsz("22m23p567s23s8m")
+        tid_5m, _ = code_to_tile("5m")
+        tid_4p, _ = code_to_tile("4p")
+        tid_4s, _ = code_to_tile("4s")
+        state = GameState(
+            hand_counts=counts,
+            melds=[Meld(kind="pon", tiles=[tid_5m] * 3)],
+            discards={
+                "self": [],
+                "shimocha": [tid_4p, tid_4p],
+                "toimen": [tid_4p, tid_4p],
+                "kamicha": [],
+            },
+        )
+        dec = evaluate_call_decision(state, offered_actions=["chi"], claimed_tile=tid_4s)
+        self.assertFalse(dec.should_call)
+        self.assertEqual(dec.action, "skip")
 
 
 if __name__ == "__main__":

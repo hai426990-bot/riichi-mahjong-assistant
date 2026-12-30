@@ -5,6 +5,20 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.0] - 2026-12-30
+
+### Fixed
+- **Open-Hand & Call No-Yaku Hardening (`src/engine/riichi_shanten.py`)**:
+  - Added `_are_self_melds_incomplete()`, `_evaluate_open_tenpai_yaku()`, and unified `_should_recommend_call()` across all four pon/chi decision branches (located and unlocated candidates), always passing existing open melds and refusing to treat `dora_count >= 2` or unconfirmed potential yaku as valid yaku.
+  - Prevented open-hand calls from destroying existing Tanyao / Honitsu (even when existing open-meld tiles are partially unrecognized), blocked dead katagari waits where every yaku wait has 0 live tiles, and disabled `对对和倾向` once an open chi exists.
+  - Added rescue logic so dead 0-yaku open tenpai hands accept Yakuhai/yaku calls that restore a real yaku path.
+  - Upgraded `_best_post_call_cut()` to rank post-call discards by yaku preservation, katagari status, and live yaku wait counts while keeping returned `(shanten, ukeire, cut)` values accurate.
+  - Added a yaku verification guard to `RiichiHeqieEngine.evaluate()` before returning `TSUMO` on open hands at `shanten == -1`, strengthened dead 0-yaku open-tenpai penalties (`-1200.0` confirmed, `-1100.0` when standing Tanyao can still be salvaged on incomplete melds), and fixed `is_tanyao` to exclude terminal/honor open melds and incomplete open melds.
+  - Added regression tests in `tests/test_calls.py` and `tests/test_yaku_learning.py` covering real-session no-yaku traps, rescue calls, katagari dead waits, and false open-hand `TSUMO` prevention.
+
+### Changed
+- Prepared public open-source release `v1.0.0` and updated repository status banner in `README.md`.
+
 ## [1.0.0-rc.1] - 2026-12-27 (Private Acceptance)
 
 ### Added
